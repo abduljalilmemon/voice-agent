@@ -40,6 +40,7 @@
         .mic-btn.disabled { background: #9ca3af; cursor: not-allowed; }
         @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
         .voice-status { font-size: 14px; color: #6b7280; text-align: center; }
+        .hands-free { font-size: 13px; color: #6b7280; display: flex; gap: 6px; align-items: center; cursor: pointer; }
         .voice-transcript { background: #f0f4f8; border-radius: 8px; padding: 12px 16px; font-size: 14px; color: #1a1a1a; width: 100%; min-height: 48px; text-align: center; }
         .voice-reply { background: #e8f0fe; border-radius: 8px; padding: 12px 16px; font-size: 14px; color: #1a1a1a; width: 100%; min-height: 48px; text-align: center; }
         .voice-log { width: 100%; max-height: 140px; overflow-y: auto; font-size: 12px; color: #6b7280; }
@@ -74,6 +75,7 @@
             <div id="status-voice" class="status disconnected">Connecting...</div>
             <button id="mic-btn" class="mic-btn disabled" onclick="toggleRecording()">🎤</button>
             <div class="voice-status" id="voice-status">Press mic to speak</div>
+            <label class="hands-free"><input type="checkbox" id="hands-free"> Hands-free: just talk, no need to press stop</label>
             <div class="voice-transcript" id="voice-transcript">Your speech will appear here...</div>
             <div class="voice-reply" id="voice-reply">Agent reply will appear here...</div>
             <div class="voice-log" id="voice-log"></div>
@@ -98,6 +100,9 @@
     let isRecording = false;
     let voiceWs = null;
     let currentAudio = null;   // the agent reply that is playing, if any
+    let recording = null;      // the current recording: { handsFree, endedBy }
+    let autoListenNext = false; // hands-free: reopen the mic when the reply has finished
+    const handsFreeOn = () => document.getElementById("hands-free").checked;
 
     // Reconnect dropped sockets with backoff (1s, 2s, 4s ... 15s). The session id stays the same,
     // so the conversation continues. Close code 1008 = rejected by the server's policy: don't retry.
@@ -249,8 +254,15 @@
             } else if (data.type === "audio") {
                 voicePending = false;
                 if (!dropStaleAudio) enqueueSpeech(data.data, data.index, data.last);
+            } else if (data.type === "end_of_speech") {
+                endRecordingFromServer("speech");     // hands-free: the server heard the caller finish
+            } else if (data.type === "listen_timeout") {
+                endRecordingFromServer("silence");    // hands-free: nobody spoke
+                document.getElementById("voice-status").textContent = data.message;
+                micBtn.className = "mic-btn idle";
             } else if (data.type === "error") {
                 voicePending = false;
+                autoListenNext = false;  // don't reopen the mic into a loop of errors
                 speechComplete = true;   // no more chunks are coming for this reply
                 document.getElementById("voice-status").textContent = data.message;
                 micBtn.className = "mic-btn idle";
@@ -282,14 +294,22 @@
                     if (ws.readyState === WebSocket.OPEN) ws.send(await makeMessage());
                 });
             };
-            ws.send(JSON.stringify({ type: "start" }));
+            // hands-free: the server detects when the caller has finished, so no stop is needed
+            const thisRecording = { handsFree: handsFreeOn(), endedBy: null };   // endedBy: null = the caller
+            recording = thisRecording;
+            ws.send(JSON.stringify({ type: "start", hands_free: thisRecording.handsFree }));
             document.getElementById("voice-transcript").textContent = "";
             mediaRecorder.ondataavailable = (e) => {
-                if (e.data.size) sendInOrder(() => e.data.arrayBuffer());
+                // once the server has ended the turn, more audio would only be dropped
+                if (e.data.size && thisRecording.endedBy === null) sendInOrder(() => e.data.arrayBuffer());
             };
             mediaRecorder.onstop = () => {
-                const duration_ms = Math.round(performance.now() - recordingStartedAt);
-                sendInOrder(() => JSON.stringify({ type: "stop", duration_ms }));
+                if (thisRecording.endedBy === "silence") return;   // nothing to answer
+                if (thisRecording.endedBy === null) {               // the caller pressed stop
+                    const duration_ms = Math.round(performance.now() - recordingStartedAt);
+                    sendInOrder(() => JSON.stringify({ type: "stop", duration_ms }));
+                }
+                autoListenNext = thisRecording.handsFree;   // reopen the mic after the reply
                 voicePending = true;
                 document.getElementById("voice-status").textContent = "Processing...";
                 micBtn.className = "mic-btn disabled";
@@ -298,10 +318,17 @@
             isRecording = true;
             micBtn.className = "mic-btn recording";
             micBtn.textContent = "⏹";
-            document.getElementById("voice-status").textContent = "Recording... press to stop";
+            document.getElementById("voice-status").textContent =
+                thisRecording.handsFree ? "Listening... just talk" : "Recording... press to stop";
         } else {
             stopRecording();
         }
+    }
+
+    function endRecordingFromServer(reason) {
+        if (!isRecording || !recording) return;
+        recording.endedBy = reason;
+        stopRecording();
     }
 
     function stopRecording() {
@@ -328,7 +355,13 @@
         const base64Data = audioQueue.shift();
         if (base64Data === undefined) {   // queue drained
             currentAudio = null;
-            if (speechComplete) document.getElementById("voice-status").textContent = "Press mic to speak";
+            if (speechComplete) {
+                document.getElementById("voice-status").textContent = "Press mic to speak";
+                if (autoListenNext && handsFreeOn() && !isRecording) {   // hands-free: keep the conversation going
+                    autoListenNext = false;
+                    toggleRecording();
+                }
+            }
             return;                         // otherwise the next sentence is still on its way
         }
         const binary = atob(base64Data);

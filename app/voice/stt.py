@@ -54,11 +54,21 @@ FINALIZE_TIMEOUT_SECONDS = 5
 # live result is only trusted when audio streamed in for most of the recording's length.
 MIN_STREAMED_FRACTION = 0.7
 
+# Hands-free end of speech. endpointing: silence (ms) before Deepgram marks speech_final -- its
+# default of 10 ms would end the turn at every comma. utterance_end_ms: a gap between words that
+# ends the utterance regardless of background noise (the backup signal).
+END_OF_SPEECH_SILENCE_MS = 800
+UTTERANCE_END_MS = 1000
+LISTEN_TIMEOUT_SECONDS = 8      # hands-free: stop listening if nobody speaks
+MAX_UTTERANCE_SECONDS = 30      # hands-free: end the turn even if speech never pauses
+
 def connect_live():
     """A Deepgram live connection (an async context manager yielding the socket)."""
     client = AsyncDeepgramClient(api_key=os.getenv("DEEPGRAM_API_KEY"))
     return client.listen.v1.connect(model="nova-2", language="en-US", smart_format="true",
-                                    punctuate="true", interim_results="true")
+                                    punctuate="true", interim_results="true",
+                                    endpointing=str(END_OF_SPEECH_SILENCE_MS),
+                                    utterance_end_ms=str(UTTERANCE_END_MS))
 
 class LiveTranscriber:
     """Streams the caller's audio to Deepgram while they speak, so the transcript is nearly
@@ -78,6 +88,8 @@ class LiveTranscriber:
         self._pending: list[bytes] = []        # chunks that arrive while the connection opens
         self._send_lock = asyncio.Lock()       # keeps chunks in order across connect + flush
         self._started_at: float | None = None
+        self._speech_started = asyncio.Event()  # some words were heard
+        self._speech_ended = asyncio.Event()    # Deepgram detected the end of the caller's speech
 
     @property
     def size(self) -> int:
@@ -106,20 +118,43 @@ class LiveTranscriber:
     async def _read(self) -> None:
         try:
             async for message in self._socket:
-                if getattr(message, "type", None) != "Results":
+                kind = getattr(message, "type", None)
+                if kind == "UtteranceEnd" and self._speech_started.is_set():
+                    self._speech_ended.set()
+                if kind != "Results":
                     continue
                 logger.debug("Live result %.2f-%.2fs final=%s from_finalize=%s %r", message.start or 0,
                              (message.start or 0) + (message.duration or 0), message.is_final,
                              message.from_finalize, message.channel.alternatives[0].transcript)
                 text = message.channel.alternatives[0].transcript
+                if text:
+                    self._speech_started.set()
                 if message.is_final and text:
                     self._finals.append(text)
                 elif text and self._on_partial:
                     await self._on_partial(" ".join([*self._finals, text]))
+                if getattr(message, "speech_final", False) and self._finals:
+                    self._speech_ended.set()
         except Exception as e:
             logger.warning("Live transcription stream ended: %s", e)
         finally:
             self._finished.set()   # also when the stream dies: never leave finish() waiting
+
+    async def end_of_turn(self) -> str:
+        """Hands-free: wait until the caller has finished speaking.
+
+        Returns "speech" when they spoke and paused (or hit the length cap), "silence" if nobody
+        said anything within LISTEN_TIMEOUT_SECONDS.
+        """
+        try:
+            await asyncio.wait_for(self._speech_started.wait(), LISTEN_TIMEOUT_SECONDS)
+        except TimeoutError:
+            return "silence"
+        try:
+            await asyncio.wait_for(self._speech_ended.wait(), MAX_UTTERANCE_SECONDS)
+        except TimeoutError:
+            pass  # never paused: end the turn anyway
+        return "speech"
 
     async def send(self, chunk: bytes) -> None:
         self._audio.extend(chunk)

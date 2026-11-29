@@ -339,11 +339,14 @@ async def voice_turn(websocket: WebSocket, session_id: str, transcribe) -> None:
 
 @app.websocket("/ws/voice/{session_id}")
 async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
-    """Two ways to send speech:
+    """Three ways to send speech:
 
-    - streaming (the browser): {"type": "start"}, audio chunks while the caller speaks, then
+    - push-to-talk (streamed): {"type": "start"}, audio chunks while the caller speaks, then
       {"type": "stop", "duration_ms": ...}. Audio is transcribed live, so the transcript is
       nearly ready when they stop. Live captions arrive as "partial_transcript" events.
+    - hands-free: {"type": "start", "hands_free": true} and audio chunks, no stop: the server
+      detects the end of speech, sends "end_of_speech" and answers. If nobody speaks it sends
+      "listen_timeout" instead.
     - one complete recording as a single binary message, transcribed after the fact.
     """
     if not await accept_if_allowed(websocket, session_id):
@@ -351,13 +354,54 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
     logger.info("Voice WebSocket connected: %s", session_id[:8])
     client = client_key(websocket.client.host if websocket.client else None)
     live: LiveTranscriber | None = None
+    end_of_turn: asyncio.Task | None = None   # hands-free: resolves when the caller stops speaking
+    receiving: asyncio.Task | None = None
+    # after hands-free ends a turn, chunks already in flight from the browser must not be taken
+    # for a complete recording: drop audio until the next "start"
+    drop_audio_until_start = False
 
     async def send_caption(text: str) -> None:
         await websocket.send_text(json.dumps({"type": "partial_transcript", "text": text}))
 
+    async def answer(recording: LiveTranscriber, duration_ms: float) -> None:
+        if not turn_limiter.allow(client):
+            await recording.close()
+            await send_error(websocket, RATE_LIMITED)
+            return
+        await voice_turn(websocket, session_id, functools.partial(recording.finish, duration_ms))
+
+    def stop_listening_for_end() -> None:
+        nonlocal end_of_turn
+        if end_of_turn is not None:
+            end_of_turn.cancel()
+            end_of_turn = None
+
     try:
         while True:
-            message = await websocket.receive()
+            # wait for the next message -- or, hands-free, for the caller to stop speaking
+            if receiving is None:
+                receiving = asyncio.create_task(websocket.receive())
+            waiting = {receiving} | ({end_of_turn} if end_of_turn else set())
+            done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+
+            if end_of_turn is not None and end_of_turn in done:
+                outcome = end_of_turn.result()
+                end_of_turn = None
+                recording, live = live, None
+                drop_audio_until_start = True
+                if outcome == "speech":
+                    await websocket.send_text(json.dumps({"type": "end_of_speech"}))
+                    await answer(recording, 0)   # streamed live, so no burst check needed
+                else:
+                    await recording.close()
+                    await websocket.send_text(json.dumps({
+                        "type": "listen_timeout",
+                        "message": "I didn't hear anything. Press the mic when you're ready to talk.",
+                    }))
+                continue
+
+            message = receiving.result()
+            receiving = None
             if message["type"] == "websocket.disconnect":
                 raise WebSocketDisconnect(message.get("code", 1000))
             text, data = message.get("text"), message.get("bytes")
@@ -369,26 +413,29 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
                     control = None
                 kind = control.get("type") if isinstance(control, dict) else None
                 if kind == "start":
+                    drop_audio_until_start = False
+                    stop_listening_for_end()
                     if live is not None:
                         await live.close()
                     live = LiveTranscriber(on_partial=send_caption)
                     await live.start()
-                elif kind == "stop" and live is not None:
+                    if control.get("hands_free"):
+                        end_of_turn = asyncio.create_task(live.end_of_turn())
+                elif kind == "stop":
+                    if live is None:
+                        continue  # e.g. hands-free already ended this turn: nothing to stop
+                    stop_listening_for_end()
                     recording, live = live, None
-                    if not turn_limiter.allow(client):
-                        await recording.close()
-                        await send_error(websocket, RATE_LIMITED)
-                        continue
-                    duration_ms = float(control.get("duration_ms") or 0)
-                    await voice_turn(websocket, session_id, functools.partial(recording.finish, duration_ms))
+                    await answer(recording, float(control.get("duration_ms") or 0))
                 else:
                     await send_error(websocket, 'Expected {"type": "start"} or {"type": "stop"}.')
                 continue
 
-            if data is None:
+            if data is None or (live is None and drop_audio_until_start):
                 continue
             if live is not None:  # a chunk of the recording being streamed
                 if live.size + len(data) > MAX_AUDIO_BYTES:
+                    stop_listening_for_end()
                     await live.close()
                     live = None
                     await send_error(websocket, "Recording too long. Please keep it under a few minutes.")
@@ -413,5 +460,8 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
         logger.exception("Voice WebSocket error (session %s)", session_id[:8])
         await websocket.close(code=1011)
     finally:
+        stop_listening_for_end()
+        if receiving is not None:
+            receiving.cancel()
         if live is not None:  # hung up mid-recording
             await live.close()
