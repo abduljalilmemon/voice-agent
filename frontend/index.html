@@ -234,6 +234,7 @@
         voiceWs.onmessage = (event) => {
             const data = JSON.parse(event.data);
             if (data.type === "status") {
+                if (data.message === "Transcribing...") dropStaleAudio = false;  // a new turn has begun
                 document.getElementById("voice-status").textContent = data.message;
                 addVoiceLog(data.message);
             } else if (data.type === "transcript") {
@@ -245,9 +246,10 @@
                 addVoiceLog("Agent: " + data.text);
             } else if (data.type === "audio") {
                 voicePending = false;
-                playAudio(data.data);
+                if (!dropStaleAudio) enqueueSpeech(data.data, data.index, data.last);
             } else if (data.type === "error") {
                 voicePending = false;
+                speechComplete = true;   // no more chunks are coming for this reply
                 document.getElementById("voice-status").textContent = data.message;
                 micBtn.className = "mic-btn idle";
             }
@@ -294,30 +296,48 @@
         document.getElementById("mic-btn").textContent = "🎤";
     }
 
-    function playAudio(base64Data) {
+    // The reply arrives as one mp3 chunk per sentence: play them back to back as they arrive,
+    // so speech starts on the first sentence while the rest are still being synthesised.
+    let audioQueue = [];          // chunks waiting to play, in order
+    let speechComplete = true;    // the reply's last chunk has arrived
+    let dropStaleAudio = false;   // the caller interrupted: ignore the rest of that reply
+
+    function enqueueSpeech(base64Data, index, last) {
+        if (index === 0) speechComplete = false;
+        audioQueue.push(base64Data);
+        if (last) speechComplete = true;
+        if (!currentAudio) playNextChunk();
+    }
+
+    function playNextChunk() {
+        const base64Data = audioQueue.shift();
+        if (base64Data === undefined) {   // queue drained
+            currentAudio = null;
+            if (speechComplete) document.getElementById("voice-status").textContent = "Press mic to speak";
+            return;                         // otherwise the next sentence is still on its way
+        }
         const binary = atob(base64Data);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const blob = new Blob([bytes], { type: "audio/mp3" });
-        const url = URL.createObjectURL(blob);
+        const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mp3" }));
         const audio = new Audio(url);
         currentAudio = audio;
 
-        const finished = () => {
+        const next = () => {
             URL.revokeObjectURL(url);
-            if (currentAudio === audio) {   // not interrupted by a new recording
-                currentAudio = null;
-                document.getElementById("voice-status").textContent = "Press mic to speak";
-            }
+            if (currentAudio === audio) playNextChunk();   // not interrupted by a new recording
         };
-        audio.onended = finished;
+        audio.onended = next;
 
         document.getElementById("mic-btn").className = "mic-btn idle";
         document.getElementById("voice-status").textContent = "Speaking... (press mic to interrupt)";
-        audio.play().catch(finished);       // e.g. autoplay blocked: don't stay on "Speaking"
+        audio.play().catch(next);           // e.g. autoplay blocked: don't get stuck on "Speaking"
     }
 
     function stopSpeaking() {
+        dropStaleAudio = !speechComplete;   // chunks of the interrupted reply may still arrive
+        audioQueue = [];
+        speechComplete = true;
         if (currentAudio) {
             currentAudio.pause();
             currentAudio = null;

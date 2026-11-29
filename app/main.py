@@ -30,8 +30,9 @@ from app.security import (
     turn_limiter,
     websocket_origin_allowed,
 )
+from app.voice import tts
 from app.voice.stt import transcribe_audio_bytes
-from app.voice.tts import text_to_speech_bytes
+from app.voice.tts import speak_in_chunks
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -44,10 +45,22 @@ def warm_up_knowledge_base() -> None:
     except Exception:  # not fatal: the model then loads on first use instead
         logger.warning("Knowledge base warm-up failed", exc_info=True)
 
+async def warm_up_tts() -> None:
+    """The first Edge TTS request in a process took ~2.3 s (vs ~0.9 s after); pay it at startup.
+
+    Only for Edge TTS, which is free -- warming ElevenLabs or OpenAI would spend credits per restart.
+    """
+    if tts.TTS_PROVIDER.lower() != "edge":
+        return
+    try:
+        await tts.text_to_speech_bytes("Hello.")
+    except Exception:  # not fatal: the first caller just waits a little longer
+        logger.warning("Text-to-speech warm-up failed", exc_info=True)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Voice Agent API starting -- %s", BIZ_CONFIG["business_name"])
-    await asyncio.to_thread(warm_up_knowledge_base)
+    await asyncio.gather(asyncio.to_thread(warm_up_knowledge_base), warm_up_tts())
     yield
     logger.info("Voice Agent API shutting down")
 
@@ -318,24 +331,28 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
                 "booking_id": booking_id
             }))
 
-            # step 3 -- text to speech
+            # step 3 -- text to speech, streamed sentence by sentence: playback starts on the first
+            # sentence while the rest are still being synthesised
             await websocket.send_text(json.dumps({"type": "status", "message": "Generating voice..."}))
             try:
                 with metrics.timer("tts", timings):
-                    audio_bytes = await text_to_speech_bytes(reply)
+                    async for index, audio_bytes, is_last in speak_in_chunks(reply):
+                        await websocket.send_text(json.dumps({
+                            "type": "audio",
+                            "data": base64.b64encode(audio_bytes).decode("utf-8"),
+                            "format": "mp3",
+                            "index": index,
+                            "last": is_last,
+                        }))
+                        if index == 0:  # what the caller feels: end of their speech -> first sound back
+                            first_audio = time.perf_counter() - started
+                            metrics.record("turn.voice.first_audio", first_audio)
+                            timings["first_audio"] = round(first_audio * 1000)
             except Exception:
                 logger.exception("Text-to-speech failed (session %s)", session_id[:8])
                 await send_error(websocket, "Voice playback is unavailable right now -- the reply is shown above.")
                 continue
 
-            audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
-            await websocket.send_text(json.dumps({
-                "type": "audio",
-                "data": audio_b64,
-                "format": "mp3"
-            }))
-
-            logger.debug("Voice [%s]: sent %d bytes of audio", session_id[:8], len(audio_bytes))
             finish_turn("voice", started, timings, session_id)
 
     except WebSocketDisconnect:

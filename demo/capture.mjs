@@ -45,14 +45,20 @@ await page.setViewport(VIEWPORT);
 const events = [];
 let recordingStartedAt = null;
 let audioCount = 0;
+let replyChunks = [];
 await page.exposeFunction('__demoEvent', (raw) => {
   const data = JSON.parse(raw);
   const t = recordingStartedAt === null ? 0 : Date.now() - recordingStartedAt;
-  if (data.type === 'audio') {  // keep the mp3 for Whisper, not the base64 in the log
-    audioCount += 1;
-    const file = `agent-${audioCount}.mp3`;
-    fs.writeFileSync(path.join(OUT, file), Buffer.from(data.data, 'base64'));
-    events.push({t, type: 'audio', file});
+  if (data.type === 'audio') {
+    // a reply streams as one mp3 chunk per sentence: log it once (when playback starts) and
+    // join the chunks into one file for Whisper -- mp3 frames can simply be concatenated
+    if (data.index === 0) {
+      audioCount += 1;
+      replyChunks = [];
+      events.push({t, type: 'audio', file: `agent-${audioCount}.mp3`});
+    }
+    replyChunks.push(Buffer.from(data.data, 'base64'));
+    if (data.last) fs.writeFileSync(path.join(OUT, `agent-${audioCount}.mp3`), Buffer.concat(replyChunks));
   } else {
     events.push({t, ...data});
   }
@@ -67,13 +73,19 @@ await page.evaluateOnNewDocument(() => {
       this.addEventListener('message', (e) => window.__demoEvent(e.data));
     }
   };
-  // 2) report when the agent's spoken reply finishes playing
-  const NativeAudio = window.Audio;
-  window.Audio = function (...args) {
-    const audio = new NativeAudio(...args);
-    audio.addEventListener('ended', () => window.__demoEvent(JSON.stringify({type: 'audio_ended'})));
-    return audio;
-  };
+  // 2) report when the whole spoken reply has finished: the page switches from "Speaking..." to
+  //    "Press mic to speak" only after its last sentence chunk has played
+  document.addEventListener('DOMContentLoaded', () => {
+    const status = document.getElementById('voice-status');
+    let speaking = false;
+    new MutationObserver(() => {
+      if (status.textContent.startsWith('Speaking')) speaking = true;
+      else if (speaking && status.textContent === 'Press mic to speak') {
+        speaking = false;
+        window.__demoEvent(JSON.stringify({type: 'audio_ended'}));
+      }
+    }).observe(status, {childList: true, characterData: true, subtree: true});
+  });
   // 3) the "microphone" plays window.__nextClip (a data: URL) instead of a real device
   navigator.mediaDevices.getUserMedia = async () => {
     const ctx = new AudioContext();

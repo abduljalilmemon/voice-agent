@@ -4,6 +4,8 @@ import os
 
 from dotenv import load_dotenv
 
+from app.voice.sentences import split_sentences
+
 logger = logging.getLogger(__name__)
 
 load_dotenv()
@@ -31,6 +33,32 @@ async def text_to_speech_bytes(text: str) -> bytes:
         return await asyncio.to_thread(_openai_tts, text)
     else:
         raise ValueError(f"Unknown TTS provider: {provider}")
+
+TTS_LOOKAHEAD = 2  # sentences synthesised ahead of the one being sent
+
+async def speak_in_chunks(text: str):
+    """Yield (index, mp3 bytes, is_last) per sentence, in order, as soon as each is synthesised.
+
+    The caller hears the first sentence while later ones are still being made, instead of
+    waiting for the whole reply. If the consumer stops early, pending syntheses are cancelled.
+    """
+    parts = split_sentences(text)
+    if not parts:
+        return
+    lookahead = asyncio.Semaphore(TTS_LOOKAHEAD)
+
+    async def synthesise(part: str) -> bytes:
+        async with lookahead:
+            return await text_to_speech_bytes(part)
+
+    tasks = [asyncio.create_task(synthesise(part)) for part in parts]
+    try:
+        for index, task in enumerate(tasks):
+            yield index, await task, index == len(tasks) - 1
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 def text_to_speech(text: str, output_path: str = "output.mp3") -> str:
     """Convert text to speech and save to file (sync helper for scripts)."""

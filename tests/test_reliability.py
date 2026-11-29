@@ -65,7 +65,7 @@ def test_text_websocket_closes_cleanly_on_unexpected_frame(client):
 @pytest.fixture
 def voice(client, monkeypatch):
     monkeypatch.setattr(main, "transcribe_audio_bytes", lambda data, mimetype: "what are your hours?")
-    monkeypatch.setattr(main, "text_to_speech_bytes", fake_tts)
+    monkeypatch.setattr("app.voice.tts.text_to_speech_bytes", fake_tts)
     return client
 
 
@@ -99,7 +99,7 @@ def test_voice_still_delivers_text_reply_when_tts_fails(voice, monkeypatch):
     async def tts_down(text):
         raise RuntimeError("tts outage")
 
-    monkeypatch.setattr(main, "text_to_speech_bytes", tts_down)
+    monkeypatch.setattr("app.voice.tts.text_to_speech_bytes", tts_down)
     with voice.websocket_connect("/ws/voice/v1") as ws:
         ws.send_bytes(b"audio")
         assert next_of_type(ws, "reply")["text"] == "echo: what are your hours?"
