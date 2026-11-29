@@ -40,7 +40,8 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   conversation eval that run against the real LLM ([results](#results)).
 - **Streaming voice**: speech is transcribed while the caller talks and the reply is spoken
   sentence by sentence, halving the wait from the end of speech to the reply ([details](#streaming-voice)).
-  Optional hands-free mode detects when the caller has finished speaking ([details](#hands-free-conversation)).
+  Optional hands-free mode detects when the caller has finished speaking, and the caller can
+  interrupt the agent just by talking over it ([details](#hands-free-conversation)).
 - **Concurrent by design**: blocking LLM / speech calls run off the event loop, so one caller never
   stalls another.
 - **Hardened API**: admin auth, WebSocket origin checks, per-IP rate limiting, input size limits,
@@ -54,7 +55,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 168 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
+- **Tested**: 189 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
   GitHub Actions CI.
 
 ## Architecture
@@ -172,6 +173,23 @@ In a real hands-free booking in Chrome (2 turns, real Deepgram), the end of spee
 transcript was ready **~0.15 s** later. If nobody speaks for 8 s the agent stops listening rather
 than keeping the mic open, and an utterance is capped at 30 s.
 
+**Interrupting by speaking.** In hands-free mode the mic stays open while the agent talks, so the
+caller can cut in ("Sorry, can we make it Saturday?"): the agent stops mid-sentence and answers the
+new request. Without headphones the mic also hears the agent itself. The browser's echo
+cancellation removes most of it, and the server filters the rest (`app/voice/echo.py`):
+
+- Speech made mostly of the agent's own words is echo.
+- An interruption needs two words the agent didn't just say, or a word like "wait" or "sorry", so
+  a misheard echo ("Sure. I'll" for "Sure, Ali") doesn't cut the agent off.
+- Echo of the agent's last words arrives after it stops, because Deepgram's results lag the audio.
+  So results are filtered by where they are in the audio, not by when they arrive.
+
+Checked in Chrome with a worst case, the agent's voice fed straight into the mic with no echo
+cancellation at all:
+
+- Echo alone never interrupted the agent or became a turn.
+- Talking over the agent stopped it within ~1 s of the first words.
+
 ## Quick start
 
 Requires Python 3.11+ and a [Groq](https://console.groq.com) API key (free tier) for the LLM. Voice
@@ -247,7 +265,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 168 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 189 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
@@ -279,8 +297,11 @@ scripts/          manual checks against real services
 
 These are known gaps, listed here rather than hidden:
 
-- **Hands-free is half-duplex**: the mic is closed while the agent speaks (so its own voice isn't
-  transcribed); to interrupt, the caller presses the mic. Hands-free is off by default.
+- **Echo is filtered by words, not audio**: the filter prefers missing an interruption to the
+  agent cutting itself off. A caller who talks over the very end of a reply is still heard, but
+  the agent may not stop early. When loud echo and the caller overlap, a misheard echo word can
+  slip into the transcript. A one-word reply ("yes") while the agent is still talking is ignored.
+  Hands-free is off by default; headphones avoid echo entirely.
 - **Bookings are checked against opening hours and each other, not a real calendar**: each
   conversation can make one booking, and it can't be changed in the chat. Rare date phrasings
   ("next week Tuesday") aren't understood; the agent then asks for the date again.
@@ -292,7 +313,6 @@ These are known gaps, listed here rather than hidden:
 
 ## Roadmap
 
-- [ ] Interrupt the agent just by speaking (full duplex, with echo cancellation)
 - [ ] Stream the LLM's reply into speech as it is generated
 - [ ] Google Calendar integration for real appointment slots
 - [ ] Twilio integration for real phone calls

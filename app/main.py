@@ -32,6 +32,7 @@ from app.security import (
     websocket_origin_allowed,
 )
 from app.voice import tts
+from app.voice.echo import NO_ECHO, EchoFilter
 from app.voice.stt import LiveTranscriber, transcribe_audio_bytes
 from app.voice.tts import speak_in_chunks
 
@@ -269,7 +270,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
 # ── Voice WebSocket ────────────────────────────────────────────
 
-async def voice_turn(websocket: WebSocket, session_id: str, transcribe) -> None:
+async def voice_turn(websocket: WebSocket, session_id: str, transcribe, on_reply=None) -> None:
     """One spoken turn: transcribe -> agent -> spoken reply, streamed sentence by sentence.
 
     `transcribe` is an async function returning the transcript (live or after the recording).
@@ -304,6 +305,8 @@ async def voice_turn(websocket: WebSocket, session_id: str, transcribe) -> None:
         return
 
     reply = result["messages"][-1].content
+    if on_reply is not None:
+        on_reply(reply)   # what the agent is about to say: the echo to ignore while it speaks
     booking_id = result.get("new_booking_id")  # set only on the turn the booking was saved
     await websocket.send_text(json.dumps({
         "type": "reply",
@@ -363,12 +366,47 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
     async def send_caption(text: str) -> None:
         await websocket.send_text(json.dumps({"type": "partial_transcript", "text": text}))
 
+    # Each turn runs in the background, so the caller's audio keeps being read while the agent
+    # answers and speaks -- that is what lets them interrupt. A new turn waits for the previous
+    # one (keeping events in order) unless the previous one was interrupted and cancelled.
+    turn: asyncio.Task | None = None
+    last_reply = ""
+
+    def remember_reply(reply: str) -> None:
+        nonlocal last_reply
+        last_reply = reply
+
+    def start_turn(transcribe) -> None:
+        nonlocal turn
+        previous = turn
+
+        async def run() -> None:
+            if previous is not None and not previous.done():
+                await asyncio.wait({previous})   # doesn't raise if it was cancelled
+            await voice_turn(websocket, session_id, transcribe, on_reply=remember_reply)
+
+        turn = asyncio.create_task(run())
+        turn.add_done_callback(log_turn_failure)
+
+    def log_turn_failure(task: asyncio.Task) -> None:
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("Voice turn failed (session %s)", session_id[:8], exc_info=task.exception())
+
+    def cancel_turn() -> None:
+        if turn is not None and not turn.done():
+            turn.cancel()   # stops sending the rest of the reply; pending speech synthesis is cancelled
+
+    async def interrupt() -> None:
+        """The caller spoke over the agent: stop it and listen."""
+        cancel_turn()
+        await websocket.send_text(json.dumps({"type": "barge_in"}))
+
     async def answer(recording: LiveTranscriber, duration_ms: float) -> None:
         if not turn_limiter.allow(client):
             await recording.close()
             await send_error(websocket, RATE_LIMITED)
             return
-        await voice_turn(websocket, session_id, functools.partial(recording.finish, duration_ms))
+        start_turn(functools.partial(recording.finish, duration_ms))
 
     def stop_listening_for_end() -> None:
         nonlocal end_of_turn
@@ -417,7 +455,11 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
                     stop_listening_for_end()
                     if live is not None:
                         await live.close()
-                    live = LiveTranscriber(on_partial=send_caption)
+                    # opened while the agent is speaking: ignore its echo, notice interruptions
+                    speaking = bool(control.get("while_agent_speaks")) and bool(last_reply)
+                    live = LiveTranscriber(on_partial=send_caption,
+                                           echo=EchoFilter(last_reply) if speaking else NO_ECHO,
+                                           on_interrupt=interrupt if speaking else None)
                     await live.start()
                     if control.get("hands_free"):
                         end_of_turn = asyncio.create_task(live.end_of_turn())
@@ -427,6 +469,13 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
                     stop_listening_for_end()
                     recording, live = live, None
                     await answer(recording, float(control.get("duration_ms") or 0))
+                elif kind == "playback_ended":   # the agent finished speaking on the caller's side
+                    if live is not None:
+                        live.playback_ended()
+                elif kind == "interrupt":        # the caller pressed the mic while the agent spoke
+                    cancel_turn()
+                    if live is not None:
+                        live.playback_ended()
                 else:
                     await send_error(websocket, 'Expected {"type": "start"} or {"type": "stop"}.')
                 continue
@@ -451,8 +500,7 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
             if not turn_limiter.allow(client):
                 await send_error(websocket, RATE_LIMITED)
                 continue
-            await voice_turn(websocket, session_id,
-                             functools.partial(asyncio.to_thread, transcribe_audio_bytes, data, "audio/webm"))
+            start_turn(functools.partial(asyncio.to_thread, transcribe_audio_bytes, data, "audio/webm"))
 
     except WebSocketDisconnect:
         logger.info("Voice WebSocket disconnected: %s", session_id[:8])
@@ -461,6 +509,7 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
         await websocket.close(code=1011)
     finally:
         stop_listening_for_end()
+        cancel_turn()   # nobody is left to hear it
         if receiving is not None:
             receiving.cancel()
         if live is not None:  # hung up mid-recording

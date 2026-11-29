@@ -1,11 +1,14 @@
 import asyncio
 import logging
+import math
 import os
 import time
 
 import httpx
 from deepgram import AsyncDeepgramClient, DeepgramClient
 from dotenv import load_dotenv
+
+from app.voice.echo import NO_ECHO, EchoFilter
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +64,11 @@ END_OF_SPEECH_SILENCE_MS = 800
 UTTERANCE_END_MS = 1000
 LISTEN_TIMEOUT_SECONDS = 8      # hands-free: stop listening if nobody speaks
 MAX_UTTERANCE_SECONDS = 30      # hands-free: end the turn even if speech never pauses
+MAX_PLAYBACK_SECONDS = 120      # listening during the agent's reply: start the silence timer anyway
+# Deepgram's results lag the audio by up to a second, so echo of the agent's last words arrives
+# after it stopped. Results are filtered by WHERE they are in the audio: anything starting before
+# the agent stopped (plus this margin for timing between browser and server) can be echo.
+ECHO_TAIL_SECONDS = 0.6
 
 def connect_live():
     """A Deepgram live connection (an async context manager yielding the socket)."""
@@ -78,8 +86,18 @@ class LiveTranscriber:
     arrived in a burst, the recording is transcribed the old way instead.
     """
 
-    def __init__(self, on_partial=None):
+    def __init__(self, on_partial=None, echo: EchoFilter = NO_ECHO, on_interrupt=None):
+        """echo: the agent's reply while it is being spoken (the mic is open so the caller can
+        interrupt); on_interrupt: async callback when the caller speaks over it."""
         self._on_partial = on_partial          # async callback(text) for live captions
+        self._echo = echo
+        self._on_interrupt = on_interrupt
+        self._agent_speaking = echo is not NO_ECHO
+        self._echo_until = math.inf if self._agent_speaking else 0.0   # seconds into the audio
+        self._heard_echo = False               # something was dropped as the agent's own voice
+        self._playback_done = asyncio.Event()
+        if not self._agent_speaking:
+            self._playback_done.set()
         self._audio = bytearray()
         self._finals: list[str] = []
         self._finished = asyncio.Event()        # set when Deepgram has sent everything and closed
@@ -127,6 +145,15 @@ class LiveTranscriber:
                              (message.start or 0) + (message.duration or 0), message.is_final,
                              message.from_finalize, message.channel.alternatives[0].transcript)
                 text = message.channel.alternatives[0].transcript
+                if text and (message.start or 0.0) < self._echo_until:   # audio from while the agent spoke
+                    # Echo is often misheard ("Sure. I'll" for "Sure, Ali"), so a stray new word is
+                    # not enough: only speech that would interrupt the agent counts as the caller.
+                    if self._echo.is_echo(text) or not self._echo.is_interruption(text):
+                        self._heard_echo = True
+                        continue  # the agent's own voice through the mic: not the caller
+                    if self._agent_speaking:
+                        await self._interrupted()
+                    text = self._callers_part(text)
                 if text:
                     self._speech_started.set()
                 if message.is_final and text:
@@ -140,12 +167,40 @@ class LiveTranscriber:
         finally:
             self._finished.set()   # also when the stream dies: never leave finish() waiting
 
+    def _callers_part(self, text: str) -> str:
+        """Echo and the caller talking over it in one segment: keep from the caller's first word."""
+        tokens = text.split()
+        for i, token in enumerate(tokens):
+            if self._echo.new_words(token):
+                return " ".join(tokens[i:])
+        return ""
+
+    async def _interrupted(self) -> None:
+        self.playback_ended()
+        if self._on_interrupt is not None:
+            await self._on_interrupt()
+
+    def playback_ended(self) -> None:
+        """The agent has stopped speaking (finished, or interrupted): audio after this point (plus
+        a small margin) is the caller's, however late Deepgram's results for it arrive."""
+        if self._agent_speaking:
+            heard_so_far = time.perf_counter() - self._started_at if self._started_at else 0.0
+            self._echo_until = heard_so_far + ECHO_TAIL_SECONDS
+        self._agent_speaking = False
+        self._playback_done.set()
+
     async def end_of_turn(self) -> str:
         """Hands-free: wait until the caller has finished speaking.
 
         Returns "speech" when they spoke and paused (or hit the length cap), "silence" if nobody
-        said anything within LISTEN_TIMEOUT_SECONDS.
+        said anything within LISTEN_TIMEOUT_SECONDS of the agent finishing its reply.
         """
+        if not self._playback_done.is_set():   # listening while the agent speaks
+            speech = asyncio.ensure_future(self._speech_started.wait())
+            done = asyncio.ensure_future(self._playback_done.wait())
+            await asyncio.wait({speech, done}, timeout=MAX_PLAYBACK_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+            speech.cancel()
+            done.cancel()
         try:
             await asyncio.wait_for(self._speech_started.wait(), LISTEN_TIMEOUT_SECONDS)
         except TimeoutError:
@@ -184,6 +239,8 @@ class LiveTranscriber:
                 await asyncio.wait_for(self._finished.wait(), FINALIZE_TIMEOUT_SECONDS)
                 if transcript := " ".join(self._finals).strip():
                     return transcript
+                if self._heard_echo:
+                    return ""   # all of it was the agent's voice: transcribing it again would keep the echo
             if self._socket is not None:
                 logger.info("Live transcript unusable (streamed %.1fs of a %.1fs recording); transcribing it",
                             streamed, duration_ms / 1000)

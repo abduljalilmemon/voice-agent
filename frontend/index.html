@@ -254,6 +254,9 @@
             } else if (data.type === "audio") {
                 voicePending = false;
                 if (!dropStaleAudio) enqueueSpeech(data.data, data.index, data.last);
+            } else if (data.type === "barge_in") {
+                stopSpeaking();                       // the caller spoke over the agent
+                document.getElementById("voice-status").textContent = "Listening... go ahead";
             } else if (data.type === "end_of_speech") {
                 endRecordingFromServer("speech");     // hands-free: the server heard the caller finish
             } else if (data.type === "listen_timeout") {
@@ -270,58 +273,73 @@
         };
     }
 
-    async function toggleRecording() {
+    async function toggleRecording() {   // the mic button
         const micBtn = document.getElementById("mic-btn");
         if (micBtn.classList.contains("disabled")) return;
+        const agentSpeaking = currentAudio !== null || audioQueue.length > 0;
 
-        if (!isRecording) {
-            // start recording -- barge-in: stop the agent so its voice isn't recorded
+        if (isRecording && recording && recording.whileAgentSpeaks && agentSpeaking) {
+            // listening while the agent speaks: pressing the mic interrupts it right away
             stopSpeaking();
-            if (!voiceWs || voiceWs.readyState !== WebSocket.OPEN) {
-                document.getElementById("voice-status").textContent = "Not connected -- please try again in a moment.";
-                return;
+            voiceWs.send(JSON.stringify({ type: "interrupt" }));
+            document.getElementById("voice-status").textContent = "Listening... just talk";
+        } else if (isRecording) {
+            stopRecording();
+        } else {
+            stopSpeaking();   // barge-in: stop the agent so its voice isn't recorded
+            await startRecording(false);
+        }
+    }
+
+    async function startRecording(whileAgentSpeaks) {
+        const micBtn = document.getElementById("mic-btn");
+        if (!voiceWs || voiceWs.readyState !== WebSocket.OPEN) {
+            document.getElementById("voice-status").textContent = "Not connected -- please try again in a moment.";
+            return;
+        }
+        // echo cancellation reduces the agent's voice in the mic; the server filters what's left
+        const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        // Stream the recording while the caller speaks, so the server transcribes it live and
+        // the transcript is nearly ready when they stop. Sends go through one promise chain so
+        // chunks can't overtake each other.
+        const ws = voiceWs;
+        const recordingStartedAt = performance.now();
+        let sendQueue = Promise.resolve();
+        const sendInOrder = (makeMessage) => {
+            sendQueue = sendQueue.then(async () => {
+                if (ws.readyState === WebSocket.OPEN) ws.send(await makeMessage());
+            });
+        };
+        // hands-free: the server detects when the caller has finished, so no stop is needed
+        const thisRecording = { handsFree: handsFreeOn(), whileAgentSpeaks, endedBy: null };   // endedBy: null = the caller
+        recording = thisRecording;
+        ws.send(JSON.stringify({ type: "start", hands_free: thisRecording.handsFree, while_agent_speaks: whileAgentSpeaks }));
+        if (!whileAgentSpeaks) document.getElementById("voice-transcript").textContent = "";
+        mediaRecorder.ondataavailable = (e) => {
+            // once the server has ended the turn, more audio would only be dropped
+            if (e.data.size && thisRecording.endedBy === null) sendInOrder(() => e.data.arrayBuffer());
+        };
+        mediaRecorder.onstop = () => {
+            if (thisRecording.endedBy === "silence") return;   // nothing to answer
+            if (thisRecording.endedBy === null) {               // the caller pressed stop
+                const duration_ms = Math.round(performance.now() - recordingStartedAt);
+                sendInOrder(() => JSON.stringify({ type: "stop", duration_ms }));
             }
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
-            // Stream the recording while the caller speaks, so the server transcribes it live and
-            // the transcript is nearly ready when they stop. Sends go through one promise chain so
-            // chunks can't overtake each other.
-            const ws = voiceWs;
-            const recordingStartedAt = performance.now();
-            let sendQueue = Promise.resolve();
-            const sendInOrder = (makeMessage) => {
-                sendQueue = sendQueue.then(async () => {
-                    if (ws.readyState === WebSocket.OPEN) ws.send(await makeMessage());
-                });
-            };
-            // hands-free: the server detects when the caller has finished, so no stop is needed
-            const thisRecording = { handsFree: handsFreeOn(), endedBy: null };   // endedBy: null = the caller
-            recording = thisRecording;
-            ws.send(JSON.stringify({ type: "start", hands_free: thisRecording.handsFree }));
-            document.getElementById("voice-transcript").textContent = "";
-            mediaRecorder.ondataavailable = (e) => {
-                // once the server has ended the turn, more audio would only be dropped
-                if (e.data.size && thisRecording.endedBy === null) sendInOrder(() => e.data.arrayBuffer());
-            };
-            mediaRecorder.onstop = () => {
-                if (thisRecording.endedBy === "silence") return;   // nothing to answer
-                if (thisRecording.endedBy === null) {               // the caller pressed stop
-                    const duration_ms = Math.round(performance.now() - recordingStartedAt);
-                    sendInOrder(() => JSON.stringify({ type: "stop", duration_ms }));
-                }
-                autoListenNext = thisRecording.handsFree;   // reopen the mic after the reply
-                voicePending = true;
-                document.getElementById("voice-status").textContent = "Processing...";
-                micBtn.className = "mic-btn disabled";
-            };
-            mediaRecorder.start(250);   // a chunk every 250 ms
-            isRecording = true;
-            micBtn.className = "mic-btn recording";
-            micBtn.textContent = "⏹";
+            autoListenNext = thisRecording.handsFree;   // reopen the mic after the reply
+            voicePending = true;
+            document.getElementById("voice-status").textContent = "Processing...";
+            micBtn.className = "mic-btn disabled";
+        };
+        mediaRecorder.start(250);   // a chunk every 250 ms
+        isRecording = true;
+        micBtn.className = "mic-btn recording";
+        micBtn.textContent = "⏹";
+        if (!whileAgentSpeaks) {
             document.getElementById("voice-status").textContent =
                 thisRecording.handsFree ? "Listening... just talk" : "Recording... press to stop";
-        } else {
-            stopRecording();
         }
     }
 
@@ -349,6 +367,8 @@
         audioQueue.push(base64Data);
         if (last) speechComplete = true;
         if (!currentAudio) playNextChunk();
+        // hands-free: listen while the agent speaks, so the caller can interrupt just by talking
+        if (index === 0 && handsFreeOn() && !isRecording) startRecording(true);
     }
 
     function playNextChunk() {
@@ -357,7 +377,11 @@
             currentAudio = null;
             if (speechComplete) {
                 document.getElementById("voice-status").textContent = "Press mic to speak";
-                if (autoListenNext && handsFreeOn() && !isRecording) {   // hands-free: keep the conversation going
+                if (isRecording && recording && recording.whileAgentSpeaks) {
+                    // the mic is already open: tell the server the reply ended (starts its silence timer)
+                    voiceWs.send(JSON.stringify({ type: "playback_ended" }));
+                    document.getElementById("voice-status").textContent = "Listening... just talk";
+                } else if (autoListenNext && handsFreeOn() && !isRecording) {   // hands-free: keep the conversation going
                     autoListenNext = false;
                     toggleRecording();
                 }

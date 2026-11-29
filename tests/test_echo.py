@@ -1,0 +1,45 @@
+import pytest
+
+from app.voice.echo import NO_ECHO, EchoFilter
+
+AGENT = "Your appointment is booked for Friday 4 December at 10 AM. We'll call you at 03001234567 to confirm."
+echo = EchoFilter(AGENT)
+
+
+@pytest.mark.parametrize("heard", [
+    "Your appointment is booked for Friday",
+    "booked for Friday 4 December at 10 AM",
+    "we'll call you to confirm",
+    "We'll call you at 03001234567.",
+])
+def test_the_agents_own_words_are_echo_not_an_interruption(heard):
+    assert echo.is_echo(heard)
+    assert not echo.is_interruption(heard)
+
+
+@pytest.mark.parametrize("heard", [
+    "Sorry, can we make it Saturday instead?",
+    "wait",                                    # an interjection on its own
+    "Actually make it Monday",
+    "No no",
+])
+def test_the_callers_words_are_an_interruption(heard):
+    assert echo.is_interruption(heard)
+    assert not echo.is_echo(heard)
+
+
+def test_one_stray_new_word_is_not_enough():
+    assert not echo.is_interruption("booked for Friday um")   # one new filler word
+
+
+def test_echo_with_the_caller_talking_over_it_is_an_interruption():
+    assert echo.is_interruption("booked for Friday sorry can we make it Saturday")
+
+
+def test_when_the_agent_is_silent_everything_is_the_caller():
+    assert not NO_ECHO.is_echo("booked for Friday")
+    assert NO_ECHO.is_interruption("booked for Friday")
+
+
+def test_empty_text_is_neither():
+    assert not echo.is_echo("") and not echo.is_interruption("")
