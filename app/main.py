@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import functools
 import json
 import logging
 import threading
@@ -31,7 +32,7 @@ from app.security import (
     websocket_origin_allowed,
 )
 from app.voice import tts
-from app.voice.stt import transcribe_audio_bytes
+from app.voice.stt import LiveTranscriber, transcribe_audio_bytes
 from app.voice.tts import speak_in_chunks
 
 setup_logging()
@@ -268,95 +269,149 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 
 # ── Voice WebSocket ────────────────────────────────────────────
 
+async def voice_turn(websocket: WebSocket, session_id: str, transcribe) -> None:
+    """One spoken turn: transcribe -> agent -> spoken reply, streamed sentence by sentence.
+
+    `transcribe` is an async function returning the transcript (live or after the recording).
+    Timing starts when the caller has finished speaking.
+    """
+    started, timings = time.perf_counter(), {}
+
+    # step 1 -- transcribe
+    await websocket.send_text(json.dumps({"type": "status", "message": "Transcribing..."}))
+    try:
+        with metrics.timer("stt", timings):
+            transcript = await transcribe()
+    except Exception:
+        logger.exception("Transcription failed (session %s)", session_id[:8])
+        await send_error(websocket, "Sorry, I couldn't process that audio. Please try again.")
+        return
+
+    if not transcript.strip():
+        await send_error(websocket, "Could not transcribe audio. Please try again.")
+        return
+
+    await websocket.send_text(json.dumps({"type": "transcript", "text": transcript}))
+
+    # step 2 -- run agent
+    await websocket.send_text(json.dumps({"type": "status", "message": "Thinking..."}))
+    try:
+        with metrics.timer("agent", timings):
+            result = await asyncio.to_thread(run_turn, session_id, transcript)
+    except Exception as error:
+        logger.exception("Agent turn failed (session %s)", session_id[:8])
+        await send_error(websocket, turn_failed_message(error))
+        return
+
+    reply = result["messages"][-1].content
+    booking_id = result.get("new_booking_id")  # set only on the turn the booking was saved
+    await websocket.send_text(json.dumps({
+        "type": "reply",
+        "text": reply,
+        "intent": result.get("intent", ""),
+        "booking_confirmed": booking_id is not None,
+        "booking_id": booking_id
+    }))
+
+    # step 3 -- text to speech, streamed sentence by sentence: playback starts on the first
+    # sentence while the rest are still being synthesised
+    await websocket.send_text(json.dumps({"type": "status", "message": "Generating voice..."}))
+    try:
+        with metrics.timer("tts", timings):
+            async for index, audio_bytes, is_last in speak_in_chunks(reply):
+                await websocket.send_text(json.dumps({
+                    "type": "audio",
+                    "data": base64.b64encode(audio_bytes).decode("utf-8"),
+                    "format": "mp3",
+                    "index": index,
+                    "last": is_last,
+                }))
+                if index == 0:  # what the caller feels: end of their speech -> first sound back
+                    first_audio = time.perf_counter() - started
+                    metrics.record("turn.voice.first_audio", first_audio)
+                    timings["first_audio"] = round(first_audio * 1000)
+    except Exception:
+        logger.exception("Text-to-speech failed (session %s)", session_id[:8])
+        await send_error(websocket, "Voice playback is unavailable right now -- the reply is shown above.")
+        return
+
+    finish_turn("voice", started, timings, session_id)
+
 @app.websocket("/ws/voice/{session_id}")
 async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
+    """Two ways to send speech:
+
+    - streaming (the browser): {"type": "start"}, audio chunks while the caller speaks, then
+      {"type": "stop", "duration_ms": ...}. Audio is transcribed live, so the transcript is
+      nearly ready when they stop. Live captions arrive as "partial_transcript" events.
+    - one complete recording as a single binary message, transcribed after the fact.
+    """
     if not await accept_if_allowed(websocket, session_id):
         return
     logger.info("Voice WebSocket connected: %s", session_id[:8])
+    client = client_key(websocket.client.host if websocket.client else None)
+    live: LiveTranscriber | None = None
+
+    async def send_caption(text: str) -> None:
+        await websocket.send_text(json.dumps({"type": "partial_transcript", "text": text}))
 
     try:
         while True:
-            data = await websocket.receive_bytes()
-            logger.debug("Voice [%s]: received %d bytes of audio", session_id[:8], len(data))
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            text, data = message.get("text"), message.get("bytes")
 
+            if text is not None:  # control messages for a streamed recording
+                try:
+                    control = json.loads(text)
+                except ValueError:
+                    control = None
+                kind = control.get("type") if isinstance(control, dict) else None
+                if kind == "start":
+                    if live is not None:
+                        await live.close()
+                    live = LiveTranscriber(on_partial=send_caption)
+                    await live.start()
+                elif kind == "stop" and live is not None:
+                    recording, live = live, None
+                    if not turn_limiter.allow(client):
+                        await recording.close()
+                        await send_error(websocket, RATE_LIMITED)
+                        continue
+                    duration_ms = float(control.get("duration_ms") or 0)
+                    await voice_turn(websocket, session_id, functools.partial(recording.finish, duration_ms))
+                else:
+                    await send_error(websocket, 'Expected {"type": "start"} or {"type": "stop"}.')
+                continue
+
+            if data is None:
+                continue
+            if live is not None:  # a chunk of the recording being streamed
+                if live.size + len(data) > MAX_AUDIO_BYTES:
+                    await live.close()
+                    live = None
+                    await send_error(websocket, "Recording too long. Please keep it under a few minutes.")
+                    continue
+                await live.send(data)
+                continue
+
+            # a complete recording in one message: transcribe it after the fact
+            logger.debug("Voice [%s]: received %d bytes of audio", session_id[:8], len(data))
             if len(data) > MAX_AUDIO_BYTES:
                 await send_error(websocket, "Recording too long. Please keep it under a few minutes.")
                 continue
-            if not turn_limiter.allow(client_key(websocket.client.host if websocket.client else None)):
+            if not turn_limiter.allow(client):
                 await send_error(websocket, RATE_LIMITED)
                 continue
-
-            # step 1 -- transcribe
-            started, timings = time.perf_counter(), {}
-            await websocket.send_text(json.dumps({"type": "status", "message": "Transcribing..."}))
-            try:
-                with metrics.timer("stt", timings):
-                    transcript = await asyncio.to_thread(transcribe_audio_bytes, data, "audio/webm")
-            except Exception:
-                logger.exception("Transcription failed (session %s)", session_id[:8])
-                await send_error(websocket, "Sorry, I couldn't process that audio. Please try again.")
-                continue
-
-            if not transcript.strip():
-                await send_error(websocket, "Could not transcribe audio. Please try again.")
-                continue
-
-            await websocket.send_text(json.dumps({
-                "type": "transcript",
-                "text": transcript
-            }))
-
-            # step 2 -- run agent
-            await websocket.send_text(json.dumps({"type": "status", "message": "Thinking..."}))
-
-            try:
-                with metrics.timer("agent", timings):
-                    result = await asyncio.to_thread(run_turn, session_id, transcript)
-            except Exception as error:
-                logger.exception("Agent turn failed (session %s)", session_id[:8])
-                await send_error(websocket, turn_failed_message(error))
-                continue
-
-            reply = result["messages"][-1].content
-            intent = result.get("intent", "")
-
-            # set only on the turn the booking was saved
-            booking_id = result.get("new_booking_id")
-
-            await websocket.send_text(json.dumps({
-                "type": "reply",
-                "text": reply,
-                "intent": intent,
-                "booking_confirmed": booking_id is not None,
-                "booking_id": booking_id
-            }))
-
-            # step 3 -- text to speech, streamed sentence by sentence: playback starts on the first
-            # sentence while the rest are still being synthesised
-            await websocket.send_text(json.dumps({"type": "status", "message": "Generating voice..."}))
-            try:
-                with metrics.timer("tts", timings):
-                    async for index, audio_bytes, is_last in speak_in_chunks(reply):
-                        await websocket.send_text(json.dumps({
-                            "type": "audio",
-                            "data": base64.b64encode(audio_bytes).decode("utf-8"),
-                            "format": "mp3",
-                            "index": index,
-                            "last": is_last,
-                        }))
-                        if index == 0:  # what the caller feels: end of their speech -> first sound back
-                            first_audio = time.perf_counter() - started
-                            metrics.record("turn.voice.first_audio", first_audio)
-                            timings["first_audio"] = round(first_audio * 1000)
-            except Exception:
-                logger.exception("Text-to-speech failed (session %s)", session_id[:8])
-                await send_error(websocket, "Voice playback is unavailable right now -- the reply is shown above.")
-                continue
-
-            finish_turn("voice", started, timings, session_id)
+            await voice_turn(websocket, session_id,
+                             functools.partial(asyncio.to_thread, transcribe_audio_bytes, data, "audio/webm"))
 
     except WebSocketDisconnect:
         logger.info("Voice WebSocket disconnected: %s", session_id[:8])
-    except Exception:  # anything unexpected outside a turn, e.g. a text frame
+    except Exception:  # anything unexpected outside a turn
         logger.exception("Voice WebSocket error (session %s)", session_id[:8])
         await websocket.close(code=1011)
+    finally:
+        if live is not None:  # hung up mid-recording
+            await live.close()

@@ -95,7 +95,6 @@
     // connect back to whichever host served this page (works for localhost, 127.0.0.1, a domain, https)
     const WS_BASE = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
     let mediaRecorder = null;
-    let audioChunks = [];
     let isRecording = false;
     let voiceWs = null;
     let currentAudio = null;   // the agent reply that is playing, if any
@@ -237,6 +236,9 @@
                 if (data.message === "Transcribing...") dropStaleAudio = false;  // a new turn has begun
                 document.getElementById("voice-status").textContent = data.message;
                 addVoiceLog(data.message);
+            } else if (data.type === "partial_transcript") {
+                // live caption while the caller is still speaking
+                document.getElementById("voice-transcript").textContent = data.text + " ...";
             } else if (data.type === "transcript") {
                 document.getElementById("voice-transcript").textContent = data.text;
                 addVoiceLog("You: " + data.text);
@@ -263,23 +265,36 @@
         if (!isRecording) {
             // start recording -- barge-in: stop the agent so its voice isn't recorded
             stopSpeaking();
+            if (!voiceWs || voiceWs.readyState !== WebSocket.OPEN) {
+                document.getElementById("voice-status").textContent = "Not connected -- please try again in a moment.";
+                return;
+            }
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
-            audioChunks = [];
-            mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
-            mediaRecorder.onstop = async () => {
-                const blob = new Blob(audioChunks, { type: "audio/webm" });
-                const arrayBuffer = await blob.arrayBuffer();
-                if (!voiceWs || voiceWs.readyState !== WebSocket.OPEN) {
-                    document.getElementById("voice-status").textContent = "Not connected -- please try again in a moment.";
-                    return;
-                }
-                voiceWs.send(arrayBuffer);
+            // Stream the recording while the caller speaks, so the server transcribes it live and
+            // the transcript is nearly ready when they stop. Sends go through one promise chain so
+            // chunks can't overtake each other.
+            const ws = voiceWs;
+            const recordingStartedAt = performance.now();
+            let sendQueue = Promise.resolve();
+            const sendInOrder = (makeMessage) => {
+                sendQueue = sendQueue.then(async () => {
+                    if (ws.readyState === WebSocket.OPEN) ws.send(await makeMessage());
+                });
+            };
+            ws.send(JSON.stringify({ type: "start" }));
+            document.getElementById("voice-transcript").textContent = "";
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size) sendInOrder(() => e.data.arrayBuffer());
+            };
+            mediaRecorder.onstop = () => {
+                const duration_ms = Math.round(performance.now() - recordingStartedAt);
+                sendInOrder(() => JSON.stringify({ type: "stop", duration_ms }));
                 voicePending = true;
                 document.getElementById("voice-status").textContent = "Processing...";
                 micBtn.className = "mic-btn disabled";
             };
-            mediaRecorder.start();
+            mediaRecorder.start(250);   // a chunk every 250 ms
             isRecording = true;
             micBtn.className = "mic-btn recording";
             micBtn.textContent = "⏹";
