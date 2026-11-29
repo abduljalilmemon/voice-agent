@@ -40,6 +40,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   conversation eval that run against the real LLM ([results](#results)).
 - **Streaming voice**: speech is transcribed while the caller talks and the reply is spoken
   sentence by sentence, halving the wait from the end of speech to the reply ([details](#streaming-voice)).
+  Optional hands-free mode detects when the caller has finished speaking ([details](#hands-free-conversation)).
 - **Concurrent by design**: blocking LLM / speech calls run off the event loop, so one caller never
   stalls another.
 - **Hardened API**: admin auth, WebSocket origin checks, per-IP rate limiting, input size limits,
@@ -53,7 +54,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 161 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
+- **Tested**: 168 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
   GitHub Actions CI.
 
 ## Architecture
@@ -158,6 +159,19 @@ Details that mattered, each found by testing against the real services:
 - Edge TTS costs ~0.9 s per request regardless of length, so sentence streaming mainly helps longer
   replies; the first request after a start took ~2.3 s, so TTS is warmed up at startup too.
 
+### Hands-free conversation
+
+Tick **Hands-free** and press the mic once: the agent detects when the caller has finished
+speaking, answers, and reopens the mic when its reply ends, so a whole booking needs one click.
+End of speech comes from Deepgram's live stream: `speech_final` after 800 ms of silence (its
+default of 10 ms would cut the caller off at every comma), with `UtteranceEnd` (a 1 s gap between
+words, robust to background noise) as a backup, and only once words have actually been heard.
+
+In a real hands-free booking in Chrome (2 turns, real Deepgram), the end of speech was detected
+**~1.1 s after the caller stopped**, a phone number spoken with pauses wasn't cut short, and the
+transcript was ready **~0.15 s** later. If nobody speaks for 8 s the agent stops listening rather
+than keeping the mic open, and an utterance is capped at 30 s.
+
 ## Quick start
 
 Requires Python 3.11+ and a [Groq](https://console.groq.com) API key (free tier) for the LLM. Voice
@@ -216,7 +230,7 @@ All settings live in `.env`; [`.env.example`](.env.example) lists every one. The
 |---|---|---|
 | `POST` | `/chat` | One chat turn: `{"message": "...", "session_id": "optional"}` |
 | `WS` | `/ws/{session_id}` | Text chat. Send `{"message": "..."}`, receive `typing` / `message` / `error` events |
-| `WS` | `/ws/voice/{session_id}` | Voice chat. Stream a recording as `{"type": "start"}`, 250 ms webm chunks, `{"type": "stop", "duration_ms": …}` (or send one complete recording); receive `partial_transcript` (live captions), and `status`, `transcript`, `reply`, `audio` (one base64 mp3 per sentence, with `index` and `last`) and `error` events |
+| `WS` | `/ws/voice/{session_id}` | Voice chat. Stream a recording as `{"type": "start"}`, 250 ms webm chunks, `{"type": "stop", "duration_ms": …}`, or `{"type": "start", "hands_free": true}` with no stop (the server sends `end_of_speech`, or `listen_timeout` if nobody speaks), or one complete recording; receive `partial_transcript` (live captions), and `status`, `transcript`, `reply`, `audio` (one base64 mp3 per sentence, with `index` and `last`) and `error` events |
 | `GET` | `/bookings` | All bookings. Requires `X-API-Key: <ADMIN_API_KEY>` |
 | `GET` | `/metrics` | p50 / p95 / max latency per stage over the last 500 samples. Requires `X-API-Key` |
 | `GET` | `/health` | Health check |
@@ -233,7 +247,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 161 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 168 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
@@ -265,8 +279,8 @@ scripts/          manual checks against real services
 
 These are known gaps, listed here rather than hidden:
 
-- **Voice is push-to-talk**: the caller presses the mic to speak and again to stop (they can
-  interrupt the agent). There's no automatic end-of-speech detection yet.
+- **Hands-free is half-duplex**: the mic is closed while the agent speaks (so its own voice isn't
+  transcribed); to interrupt, the caller presses the mic. Hands-free is off by default.
 - **Bookings are checked against opening hours and each other, not a real calendar**: each
   conversation can make one booking, and it can't be changed in the chat. Rare date phrasings
   ("next week Tuesday") aren't understood; the agent then asks for the date again.
@@ -278,7 +292,7 @@ These are known gaps, listed here rather than hidden:
 
 ## Roadmap
 
-- [ ] Hands-free turn-taking: detect the end of speech instead of push-to-talk
+- [ ] Interrupt the agent just by speaking (full duplex, with echo cancellation)
 - [ ] Stream the LLM's reply into speech as it is generated
 - [ ] Google Calendar integration for real appointment slots
 - [ ] Twilio integration for real phone calls
