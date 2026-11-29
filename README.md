@@ -38,6 +38,8 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   agent knows exactly what has been collected and never says "you're booked" before it is saved.
 - **Measured with evals**, not just eyeballed: an intent-classification eval and a multi-turn
   conversation eval that run against the real LLM ([results](#results)).
+- **Streaming voice**: speech is transcribed while the caller talks and the reply is spoken
+  sentence by sentence, halving the wait from the end of speech to the reply ([details](#streaming-voice)).
 - **Concurrent by design**: blocking LLM / speech calls run off the event loop, so one caller never
   stalls another.
 - **Hardened API**: admin auth, WebSocket origin checks, per-IP rate limiting, input size limits,
@@ -51,7 +53,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 130 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
+- **Tested**: 161 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
   GitHub Actions CI.
 
 ## Architecture
@@ -132,7 +134,29 @@ freshly started server (5 text and 4 voice turns, Groq free tier, home connectio
 
 The metrics found a cold start: the first turn after a restart spent 2.1 s loading the embedding
 model, so the server now loads it during startup (agent p95 3.7 s → 1.5 s). Speech-to-text and
-synthesis now take most of a voice turn, and neither is streamed yet; see [Limitations](#limitations).
+synthesis took most of a voice turn, which led to streaming both:
+
+### Streaming voice
+
+Speech is transcribed **while the caller is speaking** (Deepgram's live API, with live captions on
+screen), and the reply is **spoken sentence by sentence** as each one is synthesised:
+
+| Voice turn, median | Before | Streaming |
+|---|---|---|
+| Speech-to-text, after the caller stops | 2.2 s | **0.35 s** |
+| End of the caller's speech → first reply audio | 5.2 s | **2.5 s** |
+
+*Before: the session above (4 voice turns). Streaming: 6 voice turns driven through the real
+frontend in Chrome. Small samples on a home connection, and network speed varies between runs.*
+
+Details that mattered, each found by testing against the real services:
+- On stop, the server sends Deepgram `CloseStream` (process everything, then close). `Finalize`
+  returns only what has been processed so far, which dropped the caller's last words.
+- Deepgram transcribes live audio at real-time pace, so audio that reaches it in a burst (queued
+  while the previous reply was still being spoken) came back empty. The server keeps a copy of the
+  audio and, for bursts, failed connections or empty results, transcribes the recording instead.
+- Edge TTS costs ~0.9 s per request regardless of length, so sentence streaming mainly helps longer
+  replies; the first request after a start took ~2.3 s, so TTS is warmed up at startup too.
 
 ## Quick start
 
@@ -192,7 +216,7 @@ All settings live in `.env`; [`.env.example`](.env.example) lists every one. The
 |---|---|---|
 | `POST` | `/chat` | One chat turn: `{"message": "...", "session_id": "optional"}` |
 | `WS` | `/ws/{session_id}` | Text chat. Send `{"message": "..."}`, receive `typing` / `message` / `error` events |
-| `WS` | `/ws/voice/{session_id}` | Voice chat. Send recorded audio (webm), receive `status`, `transcript`, `reply`, `audio` (base64 mp3) and `error` events |
+| `WS` | `/ws/voice/{session_id}` | Voice chat. Stream a recording as `{"type": "start"}`, 250 ms webm chunks, `{"type": "stop", "duration_ms": …}` (or send one complete recording); receive `partial_transcript` (live captions), and `status`, `transcript`, `reply`, `audio` (one base64 mp3 per sentence, with `index` and `last`) and `error` events |
 | `GET` | `/bookings` | All bookings. Requires `X-API-Key: <ADMIN_API_KEY>` |
 | `GET` | `/metrics` | p50 / p95 / max latency per stage over the last 500 samples. Requires `X-API-Key` |
 | `GET` | `/health` | Health check |
@@ -209,7 +233,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 130 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 161 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
@@ -241,8 +265,8 @@ scripts/          manual checks against real services
 
 These are known gaps, listed here rather than hidden:
 
-- **Voice is push-to-talk and not streamed**: the whole recording is transcribed, then the whole
-  reply is synthesised, which is why a turn takes several seconds.
+- **Voice is push-to-talk**: the caller presses the mic to speak and again to stop (they can
+  interrupt the agent). There's no automatic end-of-speech detection yet.
 - **Bookings are checked against opening hours and each other, not a real calendar**: each
   conversation can make one booking, and it can't be changed in the chat. Rare date phrasings
   ("next week Tuesday") aren't understood; the agent then asks for the date again.
@@ -254,7 +278,8 @@ These are known gaps, listed here rather than hidden:
 
 ## Roadmap
 
-- [ ] Streaming speech-to-text and text-to-speech, with interruption and no push-to-talk
+- [ ] Hands-free turn-taking: detect the end of speech instead of push-to-talk
+- [ ] Stream the LLM's reply into speech as it is generated
 - [ ] Google Calendar integration for real appointment slots
 - [ ] Twilio integration for real phone calls
 - [ ] PostgreSQL for multi-instance deployments
