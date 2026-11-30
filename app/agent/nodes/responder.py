@@ -1,8 +1,10 @@
 import logging
+import os
 import re
 
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage
 
+from app.agent.nodes.retriever import RETRIEVAL_INTENTS
 from app.agent.state import AgentState
 from app.booking_rules import format_date, format_time, now_local, opening_hours_text, parse_date, parse_time
 from app.config import BIZ_CONFIG
@@ -10,7 +12,9 @@ from app.llm import get_llm
 
 logger = logging.getLogger(__name__)
 
-llm = get_llm()
+# how much the reply model reasons before answering (Groq's gpt-oss: low | medium | high)
+REPLY_REASONING_EFFORT = os.getenv("REPLY_REASONING_EFFORT", "medium")
+llm = get_llm(reasoning_effort=REPLY_REASONING_EFFORT)
 
 NAME = BIZ_CONFIG["business_name"]
 PHONE = BIZ_CONFIG["phone"]
@@ -125,7 +129,7 @@ def generate_response(state: AgentState) -> AgentState:
              INTENT_GUIDANCE.get(intent, INTENT_GUIDANCE["FAQ"])]
     if guidance := booking_guidance(state):
         parts.append(guidance)
-    if context := state.get("context"):
+    if intent in RETRIEVAL_INTENTS and (context := state.get("context")):
         parts.append(f"Relevant business information:\n{context}")
 
     response = llm.invoke([SystemMessage(content="\n\n".join(parts)), *recent_messages(state["messages"])])

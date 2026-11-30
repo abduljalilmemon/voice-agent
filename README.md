@@ -55,7 +55,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 198 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
+- **Tested**: 202 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
   GitHub Actions CI.
 
 ## Architecture
@@ -96,7 +96,7 @@ All numbers were measured in this repository; the scripts are in [`evals/`](eval
 | What | Before | After |
 |---|---|---|
 | Intent classification accuracy (18 cases × 3 runs, [`intent_eval.py`](evals/intent_eval.py)) | 81% | **100%** |
-| Multi-turn conversation checks ([`conversation_eval.py`](evals/conversation_eval.py)) | 77% (24/31) | **100% (22/22)** |
+| Multi-turn conversation checks ([`conversation_eval.py`](evals/conversation_eval.py)) | 77% (24/31) | **100% (24/24)** |
 | Replies safe for text-to-speech (no markdown) | 97% | **100%** |
 | 4 simultaneous chats, time vs. a single chat | 4.0–6.5× | **1.6×** |
 | `/health` response time while those chats run | 0.6–1.2 s | **0.02 s** |
@@ -107,8 +107,8 @@ All numbers were measured in this repository; the scripts are in [`evals/`](eval
 
 The conversation eval runs scripted chats through the full agent and checks each reply. It checks
 that the agent remembers the caller's name, knows which business it is, never claims a booking before
-it is saved, gives a real way to reach a human, quotes prices from the knowledge base and refuses
-off-topic questions. In the baseline, a recurring Groq error (`tool_use_failed`) crashed some
+it is saved, gives a real way to reach a human, quotes prices from the knowledge base, doesn't invent a price
+the knowledge base lacks, and refuses off-topic questions. In the baseline, a recurring Groq error (`tool_use_failed`) crashed some
 conversations early, so fewer checks ran.
 
 Merging intent classification and booking extraction cut calls and latency more than tokens: the
@@ -166,6 +166,30 @@ Details that mattered, each found by testing against the real services:
   without MediaSource for mp3 (older iOS) still play a sentence at a time.
 - Streaming the LLM's reply into speech was measured and not built. On Groq the reply is complete
   ~30 ms after its first sentence: nearly all of the LLM's time is reasoning before the first word.
+
+### Where the agent's time goes
+
+After streaming, the agent (two LLM calls, ~0.9 s) is the largest part of the wait before the first
+reply audio. Profiling 12 real Groq calls showed what each one spends:
+
+| Per LLM call | Typical |
+|---|---|
+| Waiting in Groq's queue (free tier) | **140–290 ms**, the largest part, outside the code's control |
+| Processing the prompt | 10–60 ms, so trimming prompts would save almost nothing |
+| Generating, including hidden reasoning | 50–175 ms |
+
+What was tried, each measured against the real services:
+- **Knowledge lookup alongside the intent call** (kept). The lookup used to wait for the intent,
+  only to decide whether to run. It now starts with the LLM call and finishes well before it, so its
+  **46–178 ms (median 57 ms) are hidden** on every turn. The reply still uses it only for questions
+  and bookings, and a failed lookup no longer fails the turn.
+- **Lower reasoning effort for the reply** (not kept). On its own, a reply was 0.2 s faster, but a
+  whole turn wasn't (median 0.77 s vs 0.78 s over 42 eval turns each) and the eval scores were the
+  same. Low effort also once ran two sentences together ("cleaning?Could"), so the default stayed;
+  `REPLY_REASONING_EFFORT` sets it.
+- **A shorter first speech chunk** (not built). Edge TTS took the same time to its first audio for
+  "Sure, Ali." as for two full sentences (median 731 ms vs 708 ms), and since playback is streamed,
+  shorter chunks would only add requests.
 
 ### Hands-free conversation
 
@@ -233,6 +257,7 @@ All settings live in `.env`; [`.env.example`](.env.example) lists every one. The
 | Variable | Purpose |
 |---|---|
 | `LLM_PROVIDER` / `LLM_MODEL` | `groq` (default, `openai/gpt-oss-20b`), `anthropic` (`claude-haiku-5-5`), `openai`, `gemini`; `LLM_MODEL` overrides the model |
+| `REPLY_REASONING_EFFORT` | Reasoning effort of the reply on Groq's gpt-oss: `low`, `medium` (default), `high` |
 | `TTS_PROVIDER` | `edge` (free, default), `elevenlabs`, `openai` |
 | `DEEPGRAM_API_KEY` | Speech-to-text for voice chat |
 | `OWNER_EMAIL`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Booking notification emails (skipped if unset) |
@@ -272,7 +297,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 198 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 202 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits

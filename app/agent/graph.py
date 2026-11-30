@@ -2,7 +2,7 @@ import functools
 import sqlite3
 
 from langgraph.checkpoint.sqlite import SqliteSaver
-from langgraph.graph import END, StateGraph
+from langgraph.graph import END, START, StateGraph
 
 from app.agent.nodes.booking_saver import save_completed_booking
 from app.agent.nodes.responder import generate_response
@@ -21,29 +21,24 @@ def _timed(stage: str, node):
             return node(state)
     return timed_node
 
-def route_after_retrieval(state: AgentState) -> str:
-    # save once: never again after a booking_id exists
-    if (state.get("booking_data") or {}).get("complete") and not state.get("booking_id"):
-        return "booking_saver"
-    return "response_generator"
-
 def build_graph(checkpointer=None):
-    """understand (intent + booking details, one LLM call) -> knowledge -> [save] -> reply.
+    """[understand (intent + booking details, one LLM call) | knowledge lookup] -> [save] -> reply.
 
-    Booking work happens before the reply, so the reply knows exactly what has been collected and
-    whether the booking was saved -- it never has to guess whether to say "you're booked".
+    The knowledge lookup doesn't wait for the intent: it runs alongside the LLM call, and the reply
+    uses it only when the intent needs it. Booking work happens before the reply, so the reply knows
+    exactly what has been collected and whether the booking was saved -- it never has to guess
+    whether to say "you're booked".
     """
     graph = StateGraph(AgentState)
 
     graph.add_node("understand", _timed("understand", understand))
     graph.add_node("knowledge_retriever", _timed("knowledge", knowledge_retriever))
-    graph.add_node("booking_saver", _timed("save_booking", save_completed_booking))
+    graph.add_node("booking_saver", save_completed_booking)   # times itself, only when it saves
     graph.add_node("response_generator", _timed("reply", generate_response))
 
-    graph.set_entry_point("understand")
-    graph.add_edge("understand", "knowledge_retriever")
-    graph.add_conditional_edges("knowledge_retriever", route_after_retrieval,
-                                ["booking_saver", "response_generator"])
+    graph.add_edge(START, "understand")
+    graph.add_edge(START, "knowledge_retriever")
+    graph.add_edge(["understand", "knowledge_retriever"], "booking_saver")   # waits for both
     graph.add_edge("booking_saver", "response_generator")
     graph.add_edge("response_generator", END)
 

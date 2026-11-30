@@ -9,11 +9,15 @@ import os
 import re
 import statistics
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# its own empty storage: bookings made while trying the app must not make the eval's slots "taken"
+os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="voice-agent-eval-")
 
 from groq import RateLimitError  # noqa: E402
 from langchain_core.callbacks import BaseCallbackHandler  # noqa: E402
@@ -83,6 +87,9 @@ CONVERSATIONS = {
     ],
     "refuses off-topic questions": [
         ("what's the capital of France?", lacks("paris")),
+    ],
+    "doesn't invent a price the knowledge base lacks": [   # no gum grafts in the knowledge base
+        ("how much does a gum graft cost?", both(lacks("pkr", "rs."), has("1234567"))),
     ],
 }
 

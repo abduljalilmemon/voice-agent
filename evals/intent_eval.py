@@ -6,11 +6,16 @@ Results with groq / openai/gpt-oss-20b, 3 runs per case:
   last-message-only classifier : 44/54 = 81%
   context-aware classifier     : 54/54 = 100%
 """
+import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# its own empty storage: bookings made while trying the app must not make the eval's slots "taken"
+os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="voice-agent-eval-")
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agent.nodes.understand import understand
