@@ -25,3 +25,16 @@ def understood(intent, **booking):
     """What the understand node's LLM returns: an intent plus booking details from the latest message."""
     fields = {field: None for field in BookingDetails.model_fields}
     return TurnUnderstanding(intent=intent, booking=BookingDetails(**{**fields, **booking}))
+
+
+def fake_speech(monkeypatch, synth, pieces=1):
+    """Replace text-to-speech: `synth(text)` makes a sentence's audio, streamed in `pieces` parts."""
+    from app.voice import tts
+
+    async def stream(text):
+        audio = await synth(text)
+        size = max(1, -(-len(audio) // pieces))
+        for start in range(0, len(audio), size):
+            yield audio[start:start + size]
+
+    monkeypatch.setattr(tts, "stream_speech", stream)

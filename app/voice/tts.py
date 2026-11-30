@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
@@ -36,25 +37,73 @@ async def text_to_speech_bytes(text: str) -> bytes:
 
 TTS_LOOKAHEAD = 2  # sentences synthesised ahead of the one being sent
 
-async def speak_in_chunks(text: str):
-    """Yield (index, mp3 bytes, is_last) per sentence, in order, as soon as each is synthesised.
 
-    The caller hears the first sentence while later ones are still being made, instead of
-    waiting for the whole reply. If the consumer stops early, pending syntheses are cancelled.
+async def stream_speech(text: str):
+    """Yield the mp3 for `text` in pieces as it is synthesised (one piece for non-streaming providers).
+
+    Edge sends the audio in small frames well before it finishes the request, so playback can start
+    on the first frame instead of waiting for the whole sentence (~0.3 s sooner).
+    """
+    if TTS_PROVIDER.lower() != "edge":
+        yield await text_to_speech_bytes(text)
+        return
+    async with asyncio.timeout(TTS_TIMEOUT_SECONDS):   # receive_timeout only bounds gaps between frames
+        async for piece in _edge_stream(text):
+            yield piece
+
+
+@dataclass(frozen=True)
+class SpeechPiece:
+    index: int           # position in the whole reply: 0 is its first audio
+    data: bytes          # mp3 bytes; pieces of a sentence played back to back make that sentence
+    sentence_end: bool   # the last piece of a sentence
+    last: bool           # the last piece of the reply
+
+
+_DONE = object()
+
+
+async def speak_in_chunks(text: str):
+    """Yield the spoken reply as SpeechPieces, in order, as soon as each piece is synthesised.
+
+    Sentences are synthesised up to TTS_LOOKAHEAD at a time, and each one is streamed as it is made,
+    so the caller hears the first words while the rest is still being made. Pieces that arrived
+    together are sent as one. If the consumer stops early, pending syntheses are cancelled.
     """
     parts = split_sentences(text)
     if not parts:
         return
     lookahead = asyncio.Semaphore(TTS_LOOKAHEAD)
+    queues = [asyncio.Queue() for _ in parts]
 
-    async def synthesise(part: str) -> bytes:
+    async def synthesise(part: str, queue: asyncio.Queue) -> None:
         async with lookahead:
-            return await text_to_speech_bytes(part)
+            try:
+                async for piece in stream_speech(part):
+                    queue.put_nowait(piece)
+                queue.put_nowait(_DONE)
+            except Exception as error:   # handed to the consumer, in order
+                queue.put_nowait(error)
 
-    tasks = [asyncio.create_task(synthesise(part)) for part in parts]
+    tasks = [asyncio.create_task(synthesise(part, queue)) for part, queue in zip(parts, queues, strict=True)]
+    index = 0
     try:
-        for index, task in enumerate(tasks):
-            yield index, await task, index == len(tasks) - 1
+        for sentence, queue in enumerate(queues):
+            last_sentence = sentence == len(queues) - 1
+            while True:
+                items = [await queue.get()]
+                while not queue.empty():   # pieces that arrived meanwhile go out together
+                    items.append(queue.get_nowait())
+                for item in items:
+                    if isinstance(item, Exception):
+                        raise item
+                done = items[-1] is _DONE
+                data = b"".join(item for item in items if item is not _DONE)
+                if data or (done and index > 0):   # an empty end-marker only closes the sentence
+                    yield SpeechPiece(index, data, sentence_end=done, last=done and last_sentence)
+                    index += 1
+                if done:
+                    break
     finally:
         for task in tasks:
             task.cancel()
@@ -70,15 +119,16 @@ def text_to_speech(text: str, output_path: str = "output.mp3") -> str:
 
 # ── Edge TTS (free) ────────────────────────────────────────────
 
-async def _edge_tts(text: str) -> bytes:
+async def _edge_stream(text: str):
     import edge_tts
     voice = os.getenv("EDGE_VOICE", VOICES["edge"])
     communicate = edge_tts.Communicate(text, voice, receive_timeout=TTS_TIMEOUT_SECONDS)
-    chunks = []
     async for chunk in communicate.stream():
         if chunk["type"] == "audio":
-            chunks.append(chunk["data"])
-    audio_bytes = b"".join(chunks)
+            yield chunk["data"]
+
+async def _edge_tts(text: str) -> bytes:
+    audio_bytes = b"".join([piece async for piece in _edge_stream(text)])
     logger.debug("TTS (edge): %d bytes", len(audio_bytes))
     return audio_bytes
 

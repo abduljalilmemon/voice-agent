@@ -6,8 +6,9 @@ from types import SimpleNamespace
 import pytest
 
 import app.main as main
-from app.voice import stt, tts
+from app.voice import stt
 from app.voice.echo import EchoFilter
+from tests.fakes import fake_speech
 
 AGENT_REPLY = "echo: Your cleaning is booked for Friday at 10 AM"   # what the stubbed agent says
 
@@ -67,7 +68,7 @@ def voice(monkeypatch):
         return text.encode()
 
     monkeypatch.setattr(stt, "connect_live", connect)
-    monkeypatch.setattr(tts, "text_to_speech_bytes", slow_tts)
+    fake_speech(monkeypatch, slow_tts)
     monkeypatch.setattr(main, "run_turn", lambda sid, text: {"messages": [SimpleNamespace(content=AGENT_REPLY)],
                                                              "intent": "FAQ"})
     return state

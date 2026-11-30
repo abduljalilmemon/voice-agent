@@ -43,3 +43,14 @@ def test_when_the_agent_is_silent_everything_is_the_caller():
 
 def test_empty_text_is_neither():
     assert not echo.is_echo("") and not echo.is_interruption("")
+
+
+def test_echo_matches_however_the_reply_was_written():
+    # the LLM writes curly apostrophes and a narrow space before AM; Deepgram hears "I'm" and "10AM"
+    echo = EchoFilter("I’m sorry, but 10 am this Friday is already booked.")
+    assert echo.new_words("I'm sorry, but 10AM this Friday.") == []
+    assert not echo.is_interruption("I'm sorry, but ten this Friday")
+
+
+def test_spoken_numbers_count_as_the_digits_the_agent_wrote():
+    assert EchoFilter("Your cleaning is at 10 AM").new_words("your cleaning is at ten am") == []

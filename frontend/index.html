@@ -253,7 +253,7 @@
                 addVoiceLog("Agent: " + data.text);
             } else if (data.type === "audio") {
                 voicePending = false;
-                if (!dropStaleAudio) enqueueSpeech(data.data, data.index, data.last);
+                if (!dropStaleAudio) enqueueSpeech(data.data, data.index, data.sentence_end, data.last);
             } else if (data.type === "barge_in") {
                 stopSpeaking();                       // the caller spoke over the agent
                 document.getElementById("voice-status").textContent = "Listening... go ahead";
@@ -266,7 +266,8 @@
             } else if (data.type === "error") {
                 voicePending = false;
                 autoListenNext = false;  // don't reopen the mic into a loop of errors
-                speechComplete = true;   // no more chunks are coming for this reply
+                speechComplete = true;   // no more audio is coming for this reply
+                markStreamEnded();
                 document.getElementById("voice-status").textContent = data.message;
                 micBtn.className = "mic-btn idle";
             }
@@ -356,42 +357,115 @@
         document.getElementById("mic-btn").textContent = "🎤";
     }
 
-    // The reply arrives as one mp3 chunk per sentence: play them back to back as they arrive,
-    // so speech starts on the first sentence while the rest are still being synthesised.
-    let audioQueue = [];          // chunks waiting to play, in order
-    let speechComplete = true;    // the reply's last chunk has arrived
+    // The reply arrives in small mp3 pieces as it is synthesised. Where the browser can play a
+    // growing mp3 (MediaSource), the pieces go into one stream: speech starts on the first piece
+    // and sentences follow without gaps. Otherwise (e.g. older iOS) each sentence plays once all
+    // its pieces are in, while the later ones are still on their way.
+    const STREAM_PLAYBACK = !!(window.MediaSource && MediaSource.isTypeSupported("audio/mpeg"));
+    let stream = null;            // streaming: the reply playing { audio, mediaSource, buffer, pending, ended, url }
+    let audioQueue = [];          // fallback: whole sentences waiting to play, in order
+    let sentenceParts = [];       // fallback: pieces of the sentence still arriving
+    let speechComplete = true;    // the reply's last piece has arrived
     let dropStaleAudio = false;   // the caller interrupted: ignore the rest of that reply
 
-    function enqueueSpeech(base64Data, index, last) {
-        if (index === 0) speechComplete = false;
-        audioQueue.push(base64Data);
+    function decodeBase64(base64Data) {
+        const binary = atob(base64Data);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+    }
+
+    function enqueueSpeech(base64Data, index, sentenceEnd, last) {
+        if (index === 0) { speechComplete = false; sentenceParts = []; }
         if (last) speechComplete = true;
-        if (!currentAudio) playNextChunk();
+        const bytes = decodeBase64(base64Data);
+        if (STREAM_PLAYBACK) {
+            if (index === 0) startStream();
+            if (stream) {                       // null if this reply's playback already stopped
+                if (bytes.length) stream.pending.push(bytes);
+                if (last) stream.ended = true;
+                pumpStream(stream);
+            }
+        } else {
+            if (bytes.length) sentenceParts.push(bytes);
+            if (sentenceEnd || last) { audioQueue.push(sentenceParts); sentenceParts = []; }
+            if (!currentAudio) playNextChunk();
+        }
         // hands-free: listen while the agent speaks, so the caller can interrupt just by talking
         if (index === 0 && handsFreeOn() && !isRecording) startRecording(true);
     }
 
-    function playNextChunk() {
-        const base64Data = audioQueue.shift();
-        if (base64Data === undefined) {   // queue drained
-            currentAudio = null;
-            if (speechComplete) {
-                document.getElementById("voice-status").textContent = "Press mic to speak";
-                if (isRecording && recording && recording.whileAgentSpeaks) {
-                    // the mic is already open: tell the server the reply ended (starts its silence timer)
-                    voiceWs.send(JSON.stringify({ type: "playback_ended" }));
-                    document.getElementById("voice-status").textContent = "Listening... just talk";
-                } else if (autoListenNext && handsFreeOn() && !isRecording) {   // hands-free: keep the conversation going
-                    autoListenNext = false;
-                    toggleRecording();
-                }
-            }
-            return;                         // otherwise the next sentence is still on its way
+    function showSpeaking() {
+        document.getElementById("mic-btn").className = "mic-btn idle";
+        document.getElementById("voice-status").textContent = "Speaking... (press mic to interrupt)";
+    }
+
+    function speechFinished() {   // the whole reply has been played
+        document.getElementById("voice-status").textContent = "Press mic to speak";
+        if (isRecording && recording && recording.whileAgentSpeaks) {
+            // the mic is already open: tell the server the reply ended (starts its silence timer)
+            voiceWs.send(JSON.stringify({ type: "playback_ended" }));
+            document.getElementById("voice-status").textContent = "Listening... just talk";
+        } else if (autoListenNext && handsFreeOn() && !isRecording) {   // hands-free: keep the conversation going
+            autoListenNext = false;
+            toggleRecording();
         }
-        const binary = atob(base64Data);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mp3" }));
+    }
+
+    // ── streaming playback ──
+    function startStream() {
+        stopStream();
+        const mediaSource = new MediaSource();
+        const audio = new Audio();
+        const s = { audio, mediaSource, buffer: null, pending: [], ended: false, url: URL.createObjectURL(mediaSource) };
+        stream = s;
+        currentAudio = audio;
+        mediaSource.addEventListener("sourceopen", () => {
+            if (stream !== s) return;
+            s.buffer = mediaSource.addSourceBuffer("audio/mpeg");
+            s.buffer.mode = "sequence";        // each piece continues where the last one ended
+            s.buffer.addEventListener("updateend", () => pumpStream(s));
+            pumpStream(s);
+        }, { once: true });
+        audio.src = s.url;
+        const done = () => {
+            if (stream !== s) return;          // stopped already (interrupted)
+            stopStream();
+            speechFinished();
+        };
+        audio.onended = done;
+        audio.onerror = done;
+        showSpeaking();
+        audio.play().catch(done);              // e.g. autoplay blocked: don't get stuck on "Speaking"
+    }
+
+    function pumpStream(s) {   // one append at a time; close the stream once the last piece is in
+        if (!s.buffer || s.buffer.updating || s.mediaSource.readyState !== "open") return;
+        if (s.pending.length) s.buffer.appendBuffer(s.pending.shift());
+        else if (s.ended) s.mediaSource.endOfStream();
+    }
+
+    function markStreamEnded() {   // no more pieces are coming (e.g. the server reported an error)
+        if (stream) { stream.ended = true; pumpStream(stream); }
+    }
+
+    function stopStream() {
+        if (!stream) return;
+        stream.audio.pause();
+        URL.revokeObjectURL(stream.url);
+        if (currentAudio === stream.audio) currentAudio = null;
+        stream = null;
+    }
+
+    // ── fallback: a sentence at a time ──
+    function playNextChunk() {
+        const parts = audioQueue.shift();
+        if (parts === undefined) {   // queue drained
+            currentAudio = null;
+            if (speechComplete) speechFinished();
+            return;                  // otherwise the next sentence is still on its way
+        }
+        const url = URL.createObjectURL(new Blob(parts, { type: "audio/mp3" }));
         const audio = new Audio(url);
         currentAudio = audio;
 
@@ -400,16 +474,16 @@
             if (currentAudio === audio) playNextChunk();   // not interrupted by a new recording
         };
         audio.onended = next;
-
-        document.getElementById("mic-btn").className = "mic-btn idle";
-        document.getElementById("voice-status").textContent = "Speaking... (press mic to interrupt)";
-        audio.play().catch(next);           // e.g. autoplay blocked: don't get stuck on "Speaking"
+        showSpeaking();
+        audio.play().catch(next);    // e.g. autoplay blocked: don't get stuck on "Speaking"
     }
 
     function stopSpeaking() {
-        dropStaleAudio = !speechComplete;   // chunks of the interrupted reply may still arrive
+        dropStaleAudio = !speechComplete;   // pieces of the interrupted reply may still arrive
         audioQueue = [];
+        sentenceParts = [];
         speechComplete = true;
+        stopStream();
         if (currentAudio) {
             currentAudio.pause();
             currentAudio = null;

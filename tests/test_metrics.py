@@ -4,7 +4,7 @@ import pytest
 
 import app.main as main
 from app.metrics import LatencyMetrics, metrics, percentile
-from tests.fakes import understood
+from tests.fakes import fake_speech, understood
 
 ADMIN = {"X-API-Key": "test-admin-key"}
 
@@ -66,7 +66,7 @@ async def _fake_tts(text):
 
 def test_voice_turn_times_every_stage(client, monkeypatch):
     monkeypatch.setattr(main, "transcribe_audio_bytes", lambda data, mimetype: "hello")
-    monkeypatch.setattr("app.voice.tts.text_to_speech_bytes", _fake_tts)
+    fake_speech(monkeypatch, _fake_tts)
     with client.websocket_connect("/ws/voice/v1") as ws:
         ws.send_bytes(b"audio")
         while json.loads(ws.receive_text())["type"] != "audio":

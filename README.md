@@ -55,7 +55,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 189 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
+- **Tested**: 198 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
   GitHub Actions CI.
 
 ## Architecture
@@ -159,6 +159,13 @@ Details that mattered, each found by testing against the real services:
   audio and, for bursts, failed connections or empty results, transcribes the recording instead.
 - Edge TTS costs ~0.9 s per request regardless of length, so sentence streaming mainly helps longer
   replies; the first request after a start took ~2.3 s, so TTS is warmed up at startup too.
+- Within a sentence, Edge sends the audio in small frames, the first ~0.3 s before the request
+  completes. The server forwards them as they arrive. The browser appends them to one MediaSource
+  stream, so sound starts **27–75 ms after the first piece arrives, instead of 0.4–0.6 s** when it
+  waited for whole sentences (Chrome, real Edge TTS), and sentences play without gaps. Browsers
+  without MediaSource for mp3 (older iOS) still play a sentence at a time.
+- Streaming the LLM's reply into speech was measured and not built. On Groq the reply is complete
+  ~30 ms after its first sentence: nearly all of the LLM's time is reasoning before the first word.
 
 ### Hands-free conversation
 
@@ -248,7 +255,7 @@ All settings live in `.env`; [`.env.example`](.env.example) lists every one. The
 |---|---|---|
 | `POST` | `/chat` | One chat turn: `{"message": "...", "session_id": "optional"}` |
 | `WS` | `/ws/{session_id}` | Text chat. Send `{"message": "..."}`, receive `typing` / `message` / `error` events |
-| `WS` | `/ws/voice/{session_id}` | Voice chat. Stream a recording as `{"type": "start"}`, 250 ms webm chunks, `{"type": "stop", "duration_ms": …}`, or `{"type": "start", "hands_free": true}` with no stop (the server sends `end_of_speech`, or `listen_timeout` if nobody speaks), or one complete recording; receive `partial_transcript` (live captions), and `status`, `transcript`, `reply`, `audio` (one base64 mp3 per sentence, with `index` and `last`) and `error` events |
+| `WS` | `/ws/voice/{session_id}` | Voice chat. Stream a recording as `{"type": "start"}`, 250 ms webm chunks, `{"type": "stop", "duration_ms": …}`, or `{"type": "start", "hands_free": true}` with no stop (the server sends `end_of_speech`, or `listen_timeout` if nobody speaks), or one complete recording; receive `partial_transcript` (live captions), and `status`, `transcript`, `reply`, `audio` (base64 mp3 pieces as they are synthesised, with `index`, `sentence_end` and `last`) and `error` events |
 | `GET` | `/bookings` | All bookings. Requires `X-API-Key: <ADMIN_API_KEY>` |
 | `GET` | `/metrics` | p50 / p95 / max latency per stage over the last 500 samples. Requires `X-API-Key` |
 | `GET` | `/health` | Health check |
@@ -265,7 +272,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 189 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 198 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
@@ -313,7 +320,7 @@ These are known gaps, listed here rather than hidden:
 
 ## Roadmap
 
-- [ ] Stream the LLM's reply into speech as it is generated
+- [ ] Stream the LLM's reply into speech as it is generated (worth it for slower providers; on Groq it saves ~30 ms)
 - [ ] Google Calendar integration for real appointment slots
 - [ ] Twilio integration for real phone calls
 - [ ] PostgreSQL for multi-instance deployments

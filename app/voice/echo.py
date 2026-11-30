@@ -13,8 +13,16 @@ MIN_NEW_WORDS = 2          # otherwise: this many words the agent didn't say
 ECHO_SHARE = 0.7           # a transcript this much made of the agent's words is echo
 
 
+# The reply is written ("I\u2019m", "10\u202fAM") but the echo is transcribed ("I'm", "10AM", "ten"):
+# both are reduced to the same words, so the agent's words are recognised however they're spelled.
+NUMBER_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+                "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12"}
+
+
 def words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9']+", text.lower())
+    text = re.sub(r"[\u2018\u2019\u02bc`]", "'", text.lower())   # curly apostrophes
+    text = re.sub(r"(\d)([a-z])", r"\1 \2", text)                  # "10am" -> "10 am"
+    return [NUMBER_WORDS.get(w, w) for w in re.findall(r"[a-z0-9']+", text)]
 
 
 class EchoFilter:

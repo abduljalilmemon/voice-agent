@@ -316,20 +316,21 @@ async def voice_turn(websocket: WebSocket, session_id: str, transcribe, on_reply
         "booking_id": booking_id
     }))
 
-    # step 3 -- text to speech, streamed sentence by sentence: playback starts on the first
-    # sentence while the rest are still being synthesised
+    # step 3 -- text to speech, streamed as it is synthesised: playback starts on the first piece
+    # of the first sentence while the rest is still being made
     await websocket.send_text(json.dumps({"type": "status", "message": "Generating voice..."}))
     try:
         with metrics.timer("tts", timings):
-            async for index, audio_bytes, is_last in speak_in_chunks(reply):
+            async for piece in speak_in_chunks(reply):
                 await websocket.send_text(json.dumps({
                     "type": "audio",
-                    "data": base64.b64encode(audio_bytes).decode("utf-8"),
+                    "data": base64.b64encode(piece.data).decode("utf-8"),
                     "format": "mp3",
-                    "index": index,
-                    "last": is_last,
+                    "index": piece.index,
+                    "sentence_end": piece.sentence_end,
+                    "last": piece.last,
                 }))
-                if index == 0:  # what the caller feels: end of their speech -> first sound back
+                if piece.index == 0:  # what the caller feels: end of their speech -> first sound back
                     first_audio = time.perf_counter() - started
                     metrics.record("turn.voice.first_audio", first_audio)
                     timings["first_audio"] = round(first_audio * 1000)

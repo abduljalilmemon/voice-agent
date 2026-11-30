@@ -7,7 +7,8 @@ import pytest
 
 import app.main as main
 import app.security as security
-from app.voice import stt, tts
+from app.voice import stt
+from tests.fakes import fake_speech
 
 
 def _results(text, is_final=False, from_finalize=False, heard_seconds=0.0, speech_final=False):
@@ -89,7 +90,7 @@ def live(monkeypatch):
 
     monkeypatch.setattr(stt, "connect_live", connect)
     monkeypatch.setattr(stt, "transcribe_audio_bytes", batch)
-    monkeypatch.setattr(tts, "text_to_speech_bytes", echo_tts)
+    fake_speech(monkeypatch, echo_tts)
     return state
 
 
