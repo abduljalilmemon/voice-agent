@@ -32,31 +32,34 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
 ## Highlights
 
 - **LangGraph agent with two LLM calls per turn**: one structured call reads the intent *and* any
-  booking details, then knowledge-base retrieval, booking save, and the reply. Conversation memory
-  persists per session in SQLite.
+  booking details while the knowledge base is searched alongside it, then the booking is saved and
+  the reply written. Conversation memory persists per session in SQLite.
 - **Grounded, honest replies**: booking details are understood and saved *before* the reply, so the
   agent knows exactly what has been collected and never says "you're booked" before it is saved.
 - **Measured with evals**, not just eyeballed: an intent-classification eval and a multi-turn
   conversation eval that run against the real LLM ([results](#results)).
-- **Streaming voice**: speech is transcribed while the caller talks and the reply is spoken
-  sentence by sentence, halving the wait from the end of speech to the reply ([details](#streaming-voice)).
+- **Streaming voice**: speech is transcribed while the caller talks and the reply's audio plays as
+  it is synthesised, halving the wait from the end of speech to the reply ([details](#streaming-voice)).
   Optional hands-free mode detects when the caller has finished speaking, and the caller can
   interrupt the agent just by talking over it ([details](#hands-free-conversation)).
 - **Concurrent by design**: blocking LLM / speech calls run off the event loop, so one caller never
   stalls another.
-- **Hardened API**: admin auth, WebSocket origin checks, per-IP rate limiting, input size limits,
-  HTML-escaped notification emails.
+- **Hardened API**: admin auth, WebSocket origin checks, per-IP rate limiting that works behind a
+  proxy and can't be dodged with a forged header, an optional daily cap for a public demo, input
+  size limits, HTML-escaped notification emails.
 - **Fails gracefully**: speech-to-text, LLM and TTS failures reach the caller as a message and the
-  connection stays open; the text reply is still delivered when voice fails. Provider rate limits
-  are retried, and the browser reconnects on its own if the connection drops.
+  connection stays open; the text reply is still delivered when voice fails. When Groq rate-limits
+  the main model, the turn moves to a second model in ~1 s instead of waiting, and the browser
+  reconnects on its own if the connection drops.
 - **Bookings checked in code**: spoken dates are resolved to real dates, then checked against
   opening hours and existing bookings (no double-booking, even for simultaneous callers).
 - **Swappable providers** via `.env`: Groq / Anthropic Claude / OpenAI / Gemini for the LLM;
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 221 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
-  GitHub Actions CI.
+- **Tested and deployable**: 221 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
+  Docker build in GitHub Actions CI, which then deploys to Hugging Face Spaces
+  ([setup](#live-demo-on-hugging-face-spaces)).
 
 ## Architecture
 
@@ -68,10 +71,9 @@ flowchart LR
     API -- text --> G
     subgraph G[LangGraph agent]
         direction LR
-        U[Understand<br/>intent + booking details] --> R[Knowledge<br/>retriever]
-        R -- booking complete --> S[Booking<br/>saver]
-        R --> P[Reply<br/>generator]
-        S --> P
+        U[Understand<br/>intent + booking details] --> S[Booking<br/>saver]
+        R[Knowledge<br/>retriever] --> S
+        S -- saves when complete --> P[Reply<br/>generator]
     end
     R <--> C[(ChromaDB)]
     S --> DB[(SQLite bookings)]
@@ -84,7 +86,7 @@ flowchart LR
 | Node | What it does |
 |---|---|
 | Understand | One structured-output LLM call (validated against a Pydantic schema) that labels the latest message (`GREETING`, `FAQ`, `BOOK`, `COLLECT`, `COMPLAINT`, `ESCALATE`, `CONVERSATION`, `OUT_OF_SCOPE`) and pulls out any booking details in it. It sees the last few messages and what's been collected so far, so short answers like "yes" or "Sara Khan" are read in context. New details are merged into the booking in code (a correction overrides the old value), and completeness (name, date, time, phone) is decided in code, not by the LLM. |
-| Knowledge retriever | Embeds the question (all-MiniLM-L6-v2 via ONNX Runtime) and keeps only chunks within a calibrated distance cut-off, so off-topic questions get no misleading context. |
+| Knowledge retriever | Runs at the same time as Understand, so its time is hidden behind the LLM call; the reply only uses the result for questions, bookings and complaints. Embeds the question (all-MiniLM-L6-v2 via ONNX Runtime) and keeps only chunks within a calibrated distance cut-off, so off-topic questions get no misleading context. |
 | Booking rules | Plain code, not the LLM: spoken dates ("this Friday", "the 14th") are resolved with `dateparser`, then checked against opening hours, appointment length and existing bookings; phone and email are validated. A rejected detail is dropped and the reply is told why ("we're closed on Sundays"). |
 | Booking saver | Saves the booking once per conversation, re-checking the slot in the same database transaction so two callers can't take it at once, and emails the owner. |
 | Reply generator | One prompt with the business profile, today's date, voice rules and the real booking state. Markdown is stripped before speech. Off-topic and escalation replies are fixed text, with no LLM call. |
