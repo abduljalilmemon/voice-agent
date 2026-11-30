@@ -141,3 +141,75 @@ def test_bookings_lists_saved_bookings_with_named_fields(client):
         "service": "cleaning", "status": "confirmed",
     }
     assert created_at.startswith("20")  # an ISO timestamp; raw_data is never exposed
+
+
+# ── Client IP behind a proxy ───────────────────────────────────
+
+def _ip_seen(client, monkeypatch, hops, forwarded=None):
+    """The client key the rate limiter receives for one /chat request."""
+    seen = []
+    monkeypatch.setattr(security, "TRUSTED_PROXY_HOPS", hops)
+    monkeypatch.setattr(main, "turn_refusal", lambda ip: seen.append(ip))
+    headers = {"X-Forwarded-For": forwarded} if forwarded is not None else {}
+    client.post("/chat", json={"message": "hi"}, headers=headers)
+    return seen[0]
+
+
+def test_without_a_proxy_the_header_is_ignored(client, monkeypatch):
+    # anyone can send X-Forwarded-For: trusting it here would let a client pick a new IP per request
+    assert _ip_seen(client, monkeypatch, hops=0, forwarded="1.2.3.4") == "testclient"
+
+
+def test_behind_one_proxy_the_address_it_added_is_the_client(client, monkeypatch):
+    assert _ip_seen(client, monkeypatch, hops=1, forwarded="203.0.113.7") == "203.0.113.7"
+
+
+def test_a_made_up_forwarded_for_cannot_dodge_the_limit(client, monkeypatch):
+    # the client sent "6.6.6.6" itself; the proxy appended the real address
+    assert _ip_seen(client, monkeypatch, hops=1, forwarded="6.6.6.6, 203.0.113.7") == "203.0.113.7"
+
+
+def test_two_proxies_count_from_the_right(client, monkeypatch):
+    assert _ip_seen(client, monkeypatch, hops=2, forwarded="6.6.6.6, 203.0.113.7, 10.0.0.2") == "203.0.113.7"
+
+
+def test_a_missing_header_falls_back_to_the_connection(client, monkeypatch):
+    assert _ip_seen(client, monkeypatch, hops=1) == "testclient"
+
+
+def test_websockets_use_the_forwarded_client_too(client, monkeypatch):
+    monkeypatch.setattr(security, "TRUSTED_PROXY_HOPS", 1)
+    seen = []
+    monkeypatch.setattr(main, "turn_refusal", lambda ip: seen.append(ip))
+    with client.websocket_connect("/ws/s9", headers={"X-Forwarded-For": "203.0.113.7"}) as ws:
+        ws.send_text(json.dumps({"message": "hi"}))
+        ws.receive_text()
+    assert seen == ["203.0.113.7"]
+
+
+# ── Daily cap across all clients ───────────────────────────────
+
+def test_the_daily_cap_counts_every_client_together(client, monkeypatch):
+    monkeypatch.setattr(main, "DAILY_TURN_LIMIT", 2)
+    monkeypatch.setattr(main, "daily_limiter", RateLimiter(max_events=2, window_seconds=24 * 3600))
+    monkeypatch.setattr(security, "TRUSTED_PROXY_HOPS", 1)
+    responses = [client.post("/chat", json={"message": "hi"}, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+                 for i in range(3)]   # three different visitors
+    assert [r.status_code for r in responses] == [200, 200, 429]
+    assert "limit for today" in responses[-1].json()["detail"]
+
+
+def test_no_daily_cap_by_default(client):
+    assert main.DAILY_TURN_LIMIT == 0
+    assert all(client.post("/chat", json={"message": "hi"}).status_code == 200 for _ in range(5))
+
+
+def test_the_client_ip_diagnostic_is_admin_only(client):
+    assert client.get("/debug/client-ip").status_code == 401
+
+
+def test_the_client_ip_diagnostic_shows_what_the_limiter_sees(client, monkeypatch):
+    monkeypatch.setattr(security, "TRUSTED_PROXY_HOPS", 1)
+    seen = client.get("/debug/client-ip", headers={**ADMIN, "X-Forwarded-For": "6.6.6.6, 203.0.113.7"}).json()
+    assert seen == {"connection": "testclient", "x_forwarded_for": ["6.6.6.6, 203.0.113.7"],
+                    "trusted_proxy_hops": 1, "client_ip": "203.0.113.7"}

@@ -30,5 +30,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"
 
-# rebuild the knowledge base from data/ on every start, then serve
-CMD ["sh", "-c", "python -m app.knowledge.ingest && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# rebuild the knowledge base from data/ on every start, then serve. Client IPs behind a proxy are
+# read by the app itself (TRUSTED_PROXY_HOPS), so uvicorn must not rewrite them first.
+CMD ["sh", "-c", "python -m app.knowledge.ingest && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers"]

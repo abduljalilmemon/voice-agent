@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
+import app.security as security
 from app.agent.graph import agent
 from app.config import BIZ_CONFIG
 from app.integrations.booking_store import get_all_bookings
@@ -23,10 +24,12 @@ from app.logging_setup import setup_logging
 from app.metrics import metrics
 from app.security import (
     ALLOWED_ORIGINS,
+    DAILY_TURN_LIMIT,
     MAX_AUDIO_BYTES,
     MAX_MESSAGE_CHARS,
     MAX_SESSION_ID_CHARS,
-    client_key,
+    client_ip,
+    daily_limiter,
     require_admin,
     turn_limiter,
     websocket_origin_allowed,
@@ -120,6 +123,15 @@ def _invoke_agent(session_id: str, text: str) -> dict:
     )
 
 RATE_LIMITED = "You're sending messages too quickly. Please wait a moment and try again."
+DAILY_LIMIT_REACHED = "This demo has reached its limit for today. Please try again tomorrow."
+
+def turn_refusal(client: str) -> str | None:
+    """Why this client can't have another agent turn right now, or None if it can."""
+    if not turn_limiter.allow(client):
+        return RATE_LIMITED
+    if DAILY_TURN_LIMIT and not daily_limiter.allow("all clients"):
+        return DAILY_LIMIT_REACHED
+    return None
 AGENT_UNAVAILABLE = "Sorry, the assistant is temporarily unavailable. Please try again in a moment."
 AGENT_BUSY = "We're getting a lot of requests right now. Please try again in a minute."
 
@@ -173,14 +185,24 @@ def list_bookings():
     bookings = [{field: row[field] for field in BOOKING_FIELDS} for row in get_all_bookings()]
     return {"total": len(bookings), "bookings": bookings}
 
+@app.get("/debug/client-ip", dependencies=[Depends(require_admin)])
+def debug_client_ip(request: Request):
+    """What the rate limiter sees: to set TRUSTED_PROXY_HOPS on a new host, call this through it."""
+    return {
+        "connection": request.client.host if request.client else None,
+        "x_forwarded_for": request.headers.getlist("x-forwarded-for"),
+        "trusted_proxy_hops": security.TRUSTED_PROXY_HOPS,
+        "client_ip": client_ip(request),
+    }
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()), max_length=MAX_SESSION_ID_CHARS)
 
 @app.post("/chat")
 def chat(payload: ChatRequest, request: Request):
-    if not turn_limiter.allow(client_key(request.client.host if request.client else None)):
-        raise HTTPException(status_code=429, detail=RATE_LIMITED)
+    if refusal := turn_refusal(client_ip(request)):
+        raise HTTPException(status_code=429, detail=refusal)
 
     message, session_id = payload.message, payload.session_id
     started, timings = time.perf_counter(), {}
@@ -225,8 +247,8 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
             if len(message) > MAX_MESSAGE_CHARS:
                 await send_error(websocket, f"Message too long (max {MAX_MESSAGE_CHARS} characters).")
                 continue
-            if not turn_limiter.allow(client_key(websocket.client.host if websocket.client else None)):
-                await send_error(websocket, RATE_LIMITED)
+            if refusal := turn_refusal(client_ip(websocket)):
+                await send_error(websocket, refusal)
                 continue
 
             logger.debug("Text message [%s]: %s", session_id[:8], message)
@@ -356,7 +378,7 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
     if not await accept_if_allowed(websocket, session_id):
         return
     logger.info("Voice WebSocket connected: %s", session_id[:8])
-    client = client_key(websocket.client.host if websocket.client else None)
+    client = client_ip(websocket)
     live: LiveTranscriber | None = None
     end_of_turn: asyncio.Task | None = None   # hands-free: resolves when the caller stops speaking
     receiving: asyncio.Task | None = None
@@ -403,9 +425,9 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
         await websocket.send_text(json.dumps({"type": "barge_in"}))
 
     async def answer(recording: LiveTranscriber, duration_ms: float) -> None:
-        if not turn_limiter.allow(client):
+        if refusal := turn_refusal(client):
             await recording.close()
-            await send_error(websocket, RATE_LIMITED)
+            await send_error(websocket, refusal)
             return
         start_turn(functools.partial(recording.finish, duration_ms))
 
@@ -498,8 +520,8 @@ async def voice_websocket_endpoint(websocket: WebSocket, session_id: str):
             if len(data) > MAX_AUDIO_BYTES:
                 await send_error(websocket, "Recording too long. Please keep it under a few minutes.")
                 continue
-            if not turn_limiter.allow(client):
-                await send_error(websocket, RATE_LIMITED)
+            if refusal := turn_refusal(client):
+                await send_error(websocket, refusal)
                 continue
             start_turn(functools.partial(asyncio.to_thread, transcribe_audio_bytes, data, "audio/webm"))
 

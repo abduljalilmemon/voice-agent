@@ -55,7 +55,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested**: 202 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
+- **Tested**: 221 offline unit tests (fake LLMs, a frozen clock, no API keys) and a Docker build in
   GitHub Actions CI.
 
 ## Architecture
@@ -248,7 +248,26 @@ docker compose up --build
 ```
 
 The container rebuilds the knowledge base from `data/` on every start, runs as a non-root user, has
-a health check, and keeps conversations and bookings in a named volume.
+a health check, and keeps conversations and bookings in a named volume. It uses about 250 MB of
+memory (330 MB at peak, while the knowledge base is built at startup).
+
+### Live demo on Hugging Face Spaces
+
+After CI passes on `main`, [`deploy-space.yml`](.github/workflows/deploy-space.yml) pushes the files
+the app needs to a Hugging Face Space, which builds the same Dockerfile. Spaces suits a public demo:
+the free tier has 2 vCPUs and sleeps only after 48 hours without visitors. To set it up once:
+
+1. On Hugging Face, create a Space with the **Docker** SDK (blank template), and an access token
+   with **write** permission.
+2. In the Space's settings, add the secrets `GROQ_API_KEY`, `DEEPGRAM_API_KEY` and `ADMIN_API_KEY`,
+   and the variables `DAILY_TURN_LIMIT` (e.g. `500`) and `RATE_LIMIT_PER_MINUTE` (e.g. `10`).
+3. In this GitHub repo's settings, add the secret `HF_TOKEN` (the token) and the variable `HF_SPACE`
+   (`<user>/<space>`), then run the workflow once from the Actions tab.
+4. Set `TRUSTED_PROXY_HOPS` so rate limits apply per visitor: call
+   `GET /debug/client-ip` on the Space with your admin key, and count the addresses the platform
+   added after yours in `x_forwarded_for`.
+
+On free tiers the demo resets conversations and bookings when the Space restarts.
 
 ## Configuration
 
@@ -263,6 +282,9 @@ All settings live in `.env`; [`.env.example`](.env.example) lists every one. The
 | `OWNER_EMAIL`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Booking notification emails (skipped if unset) |
 | `ADMIN_API_KEY` | Required `X-API-Key` header for `GET /bookings` (endpoint disabled if unset) |
 | `CORS_ORIGINS`, `RATE_LIMIT_PER_MINUTE` | Extra allowed browser origins; agent turns per minute per IP (default 20) |
+| `DAILY_TURN_LIMIT` | Agent turns per day for all visitors together, to cap API spending on a public demo (default 0, no cap) |
+| `TRUSTED_PROXY_HOPS` | Proxies in front of the app that append to `X-Forwarded-For` (default 0: clients connect directly) |
+| `LLM_FALLBACK_MODEL` | Groq model that takes the turn when the main one is rate limited (default `openai/gpt-oss-120b`; empty to turn off) |
 | `LOG_LEVEL` | `INFO` by default (one timing line per turn); `DEBUG` also logs messages, transcripts and booking data |
 
 ### Using it for another business
@@ -283,6 +305,7 @@ All settings live in `.env`; [`.env.example`](.env.example) lists every one. The
 | `WS` | `/ws/voice/{session_id}` | Voice chat. Stream a recording as `{"type": "start"}`, 250 ms webm chunks, `{"type": "stop", "duration_ms": …}`, or `{"type": "start", "hands_free": true}` with no stop (the server sends `end_of_speech`, or `listen_timeout` if nobody speaks), or one complete recording; receive `partial_transcript` (live captions), and `status`, `transcript`, `reply`, `audio` (base64 mp3 pieces as they are synthesised, with `index`, `sentence_end` and `last`) and `error` events |
 | `GET` | `/bookings` | All bookings. Requires `X-API-Key: <ADMIN_API_KEY>` |
 | `GET` | `/metrics` | p50 / p95 / max latency per stage over the last 500 samples. Requires `X-API-Key` |
+| `GET` | `/debug/client-ip` | The IP the rate limiter sees and the `X-Forwarded-For` chain, for setting `TRUSTED_PROXY_HOPS`. Requires `X-API-Key` |
 | `GET` | `/health` | Health check |
 | `GET` | `/docs` | Interactive OpenAPI docs |
 
@@ -297,7 +320,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 202 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 221 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
@@ -337,10 +360,11 @@ These are known gaps, listed here rather than hidden:
 - **Bookings are checked against opening hours and each other, not a real calendar**: each
   conversation can make one booking, and it can't be changed in the chat. Rare date phrasings
   ("next week Tuesday") aren't understood; the agent then asks for the date again.
-- **Single-instance storage**: SQLite and the in-memory rate limiter work for one server process.
-  Behind a reverse proxy, the rate limiter would need the real client IP from proxy headers.
-- **Groq free tier**: a turn uses about 1,400 tokens over two LLM calls, and the free tier allows
-  8,000 tokens per minute (roughly five turns a minute), so a paid tier is needed for real traffic.
+- **Single-instance storage**: SQLite and the in-memory rate limiters work for one server process.
+- **Groq free tier**: a turn uses about 1,400 tokens over two LLM calls, and each model allows 8,000
+  tokens per minute and 1,000 requests a day. When the main model is rate limited, the turn moves to
+  `gpt-oss-120b` (same eval score, 12/12, but ~0.35 s slower per turn), which has its own limits. That
+  doubles capacity to roughly ten turns a minute; real traffic still needs a paid tier.
 - The OpenAI and Gemini default model names are configurable but not verified against live APIs.
 
 ## Roadmap

@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from fastapi import Header, HTTPException, WebSocket
+from starlette.requests import HTTPConnection
 
 load_dotenv()
 
@@ -77,5 +78,29 @@ class RateLimiter:
 # every agent turn (text or voice) costs LLM calls, so they share one budget per client
 turn_limiter = RateLimiter(max_events=int(os.getenv("RATE_LIMIT_PER_MINUTE", "20")))
 
-def client_key(host: str | None) -> str:
-    return host or "unknown"
+# A public demo runs on the owner's API credits, and many IPs get around a per-client limit:
+# optionally cap the turns of all clients together per day (0 = no cap).
+DAILY_TURN_LIMIT = int(os.getenv("DAILY_TURN_LIMIT", "0"))
+daily_limiter = RateLimiter(max_events=DAILY_TURN_LIMIT, window_seconds=24 * 3600)
+
+# ── Client IP behind a proxy ───────────────────────────────────
+
+# How many proxies in front of the app append to X-Forwarded-For (a hosting platform's load
+# balancer is usually 1). 0 = clients connect directly, so the socket's address is the client.
+TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))
+
+def client_ip(connection: HTTPConnection) -> str:
+    """The caller's IP, for rate limiting.
+
+    Behind a proxy every request comes from the proxy's address, so the client is read from
+    X-Forwarded-For. Only the entries the trusted proxies appended count: anything to their left
+    was sent by the client itself and could be made up to dodge the limit.
+    """
+    peer = connection.client.host if connection.client else "unknown"
+    if TRUSTED_PROXY_HOPS <= 0:
+        return peer
+    forwarded = [ip.strip() for ip in ",".join(connection.headers.getlist("x-forwarded-for")).split(",")
+                 if ip.strip()]
+    if len(forwarded) < TRUSTED_PROXY_HOPS:
+        return peer   # not the proxy chain that was configured: don't trust the header
+    return forwarded[-TRUSTED_PROXY_HOPS]
