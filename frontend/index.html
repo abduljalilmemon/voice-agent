@@ -4,68 +4,335 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Assistant</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%232e75b6'/%3E%3Crect x='9.5' y='5' width='5' height='9' rx='2.5' fill='white'/%3E%3Cpath d='M7 11.5a5 5 0 0 0 10 0M12 16.5V19' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: Arial, sans-serif; background: #f0f4f8; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-        .container { width: 440px; background: white; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,0.1); overflow: hidden; }
-        .header { background: #1F4E79; color: white; padding: 20px; text-align: center; }
-        .header h2 { font-size: 18px; }
-        .header p { font-size: 13px; opacity: 0.8; margin-top: 4px; }
-        .tabs { display: flex; border-bottom: 1px solid #e5e7eb; }
-        .tab { flex: 1; padding: 12px; text-align: center; cursor: pointer; font-size: 14px; color: #6b7280; border-bottom: 2px solid transparent; }
-        .tab.active { color: #1F4E79; border-bottom-color: #1F4E79; font-weight: bold; }
-        .panel { display: none; }
-        .panel.active { display: flex; flex-direction: column; }
-        .messages { height: 380px; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-        .message { max-width: 80%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; }
-        .user { align-self: flex-end; background: #1F4E79; color: white; border-bottom-right-radius: 4px; }
-        .agent { align-self: flex-start; background: #f0f4f8; color: #1a1a1a; border-bottom-left-radius: 4px; }
-        .typing { align-self: flex-start; background: #f0f4f8; padding: 10px 14px; border-radius: 12px; font-size: 13px; color: #888; }
-        .intent-tag { font-size: 10px; opacity: 0.6; margin-top: 4px; }
-        .input-area { padding: 16px; border-top: 1px solid #e5e7eb; display: flex; gap: 8px; }
-        input { flex: 1; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; outline: none; }
-        input:focus { border-color: #1F4E79; }
-        button { padding: 10px 18px; background: #1F4E79; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; }
-        button:hover { background: #2E75B6; }
-        button:disabled { background: #9ca3af; cursor: not-allowed; }
-        .status { text-align: center; font-size: 12px; color: #6b7280; padding: 6px; }
-        .status.connected { color: #16a34a; }
-        .status.disconnected { color: #dc2626; }
+        :root {
+            --bg: #eef3f9;
+            --card: rgba(255, 255, 255, 0.86);
+            --card-solid: #ffffff;
+            --ink: #142235;
+            --muted: #64748b;
+            --line: rgba(20, 34, 53, 0.09);
+            --brand: #1f4e79;
+            --brand-2: #2e75b6;
+            --accent: #14b8a6;
+            --rec: #ef4444;
+            --rec-2: #f97316;
+            --ok: #16a34a;
+            --bubble: #eef3f9;
+            --track: rgba(20, 34, 53, 0.06);
+            --blob-1: rgba(46, 117, 182, 0.35);
+            --blob-2: rgba(20, 184, 166, 0.28);
+            --shadow: 0 24px 60px -20px rgba(20, 34, 53, 0.35);
+            --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
+            --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #0b1320;
+                --card: rgba(17, 27, 42, 0.86);
+                --card-solid: #111b2a;
+                --ink: #e6edf6;
+                --muted: #94a3b8;
+                --line: rgba(230, 237, 246, 0.09);
+                --brand: #3b82c4;
+                --brand-2: #60a5fa;
+                --bubble: #1a2738;
+                --track: rgba(230, 237, 246, 0.07);
+                --blob-1: rgba(59, 130, 196, 0.30);
+                --blob-2: rgba(20, 184, 166, 0.20);
+                --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+            }
+        }
 
-        /* Voice Panel */
-        .voice-panel { padding: 30px 20px; display: flex; flex-direction: column; align-items: center; gap: 20px; min-height: 460px; }
-        .mic-btn { width: 90px; height: 90px; border-radius: 50%; border: none; cursor: pointer; font-size: 32px; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
-        .mic-btn.idle { background: #1F4E79; color: white; }
-        .mic-btn.recording { background: #dc2626; color: white; animation: pulse 1s infinite; }
-        .mic-btn.disabled { background: #9ca3af; cursor: not-allowed; }
-        @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-        .voice-status { font-size: 14px; color: #6b7280; text-align: center; }
-        .hands-free { font-size: 13px; color: #6b7280; display: flex; gap: 6px; align-items: center; cursor: pointer; }
-        .voice-transcript { background: #f0f4f8; border-radius: 8px; padding: 12px 16px; font-size: 14px; color: #1a1a1a; width: 100%; min-height: 48px; text-align: center; }
-        .voice-reply { background: #e8f0fe; border-radius: 8px; padding: 12px 16px; font-size: 14px; color: #1a1a1a; width: 100%; min-height: 48px; text-align: center; }
-        .voice-log { width: 100%; max-height: 140px; overflow-y: auto; font-size: 12px; color: #6b7280; }
-        .voice-log-item { padding: 4px 0; border-bottom: 1px solid #f0f4f8; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            background: var(--bg); color: var(--ink);
+            display: flex; justify-content: center; align-items: flex-start;
+            min-height: 100vh; padding: clamp(16px, 7vh, 72px) 16px 24px; overflow-x: hidden;
+        }
+        /* slowly drifting colour behind the card */
+        body::before, body::after {
+            content: ""; position: fixed; z-index: -1; border-radius: 50%; filter: blur(70px);
+            width: 46vmax; height: 46vmax; pointer-events: none;
+        }
+        body::before { background: var(--blob-1); top: -14vmax; left: -12vmax; animation: drift 22s ease-in-out infinite alternate; }
+        body::after { background: var(--blob-2); bottom: -16vmax; right: -12vmax; animation: drift 26s ease-in-out infinite alternate-reverse; }
+        @keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.15); } }
+
+        .container {
+            width: min(460px, 100%); background: var(--card); border-radius: 22px;
+            box-shadow: var(--shadow); overflow: hidden; border: 1px solid var(--line);
+            backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+            animation: rise 0.6s var(--ease-out) both;
+        }
+        @keyframes rise { from { opacity: 0; transform: translateY(18px) scale(0.98); } }
+
+        /* header */
+        .header {
+            display: flex; align-items: center; gap: 14px; padding: 18px 20px; color: #fff;
+            background: linear-gradient(120deg, #1f4e79, #2e75b6, #14b8a6, #1f4e79);
+            background-size: 300% 100%; animation: sheen 14s ease infinite;
+        }
+        @keyframes sheen { 50% { background-position: 100% 0; } }
+        .avatar {
+            position: relative; flex: none; width: 46px; height: 46px; border-radius: 14px;
+            display: grid; place-items: center; font-weight: 700; letter-spacing: 0.5px;
+            background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.35);
+        }
+        .avatar::after {
+            content: ""; position: absolute; inset: -4px; border-radius: 18px;
+            border: 2px solid rgba(255, 255, 255, 0.45); animation: halo 2.8s ease-out infinite;
+        }
+        @keyframes halo { from { opacity: 0.9; transform: scale(0.92); } to { opacity: 0; transform: scale(1.25); } }
+        .header h2 { font-size: 17px; font-weight: 700; }
+        .header p { font-size: 12.5px; opacity: 0.9; margin-top: 3px; display: flex; align-items: center; gap: 6px; }
+        .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); animation: beacon 2s infinite; }
+        @keyframes beacon { 70% { box-shadow: 0 0 0 7px rgba(74, 222, 128, 0); } 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); } }
+
+        /* tabs: a segmented control with a sliding pill */
+        .tabs {
+            position: relative; display: grid; grid-template-columns: 1fr 1fr;
+            margin: 14px 16px 4px; padding: 4px; border-radius: 14px; background: var(--track);
+        }
+        .tab {
+            position: relative; z-index: 1; padding: 9px; text-align: center; cursor: pointer;
+            font-size: 14px; color: var(--muted); border-radius: 10px; user-select: none;
+            transition: color 0.25s;
+        }
+        .tab.active { color: var(--ink); font-weight: 600; }
+        .tab:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+        .tab-pill {
+            position: absolute; top: 4px; left: 4px; width: calc(50% - 4px); height: calc(100% - 8px);
+            border-radius: 10px; background: var(--card-solid); box-shadow: 0 2px 8px rgba(20, 34, 53, 0.12);
+            transition: transform 0.4s var(--ease-spring);
+        }
+        .tabs.on-voice .tab-pill { transform: translateX(100%); }
+
+        .panel { display: none; }
+        .panel.active { display: flex; flex-direction: column; animation: panel-in 0.35s var(--ease-out); }
+        @keyframes panel-in { from { opacity: 0; transform: translateY(8px); } }
+
+        /* connection status pill */
+        .status {
+            align-self: center; display: inline-flex; align-items: center; gap: 6px; margin: 8px auto 0;
+            font-size: 12px; color: var(--muted); padding: 4px 10px; border-radius: 999px; background: var(--track);
+            transition: color 0.3s, background 0.3s;
+        }
+        .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .status.connected { color: var(--ok); background: rgba(22, 163, 74, 0.1); }
+        .status.connected::before { animation: beacon-ok 2s infinite; }
+        .status.disconnected { color: var(--rec); background: rgba(239, 68, 68, 0.1); }
+        .status.disconnected::before { animation: blink 1s ease-in-out infinite; }
+        @keyframes beacon-ok { 70% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0); } 0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6); } }
+        @keyframes blink { 50% { opacity: 0.3; } }
+
+        /* text chat */
+        .messages {
+            height: min(380px, 52vh); overflow-y: auto; padding: 16px; scroll-behavior: smooth;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .message {
+            max-width: 82%; padding: 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.5;
+            animation: msg-in 0.4s var(--ease-spring) both; overflow-wrap: anywhere;
+        }
+        .user {
+            align-self: flex-end; color: #fff; border-bottom-right-radius: 5px; transform-origin: bottom right;
+            background: linear-gradient(135deg, var(--brand), var(--brand-2));
+        }
+        .agent { align-self: flex-start; background: var(--bubble); color: var(--ink); border-bottom-left-radius: 5px; transform-origin: bottom left; }
+        @keyframes msg-in { from { opacity: 0; transform: translateY(10px) scale(0.92); } }
+        .intent-tag {
+            display: inline-block; margin: 6px 0 0 6px; font-size: 10px; letter-spacing: 0.6px; font-weight: 600;
+            padding: 2px 7px; border-radius: 999px; color: var(--brand-2); background: rgba(46, 117, 182, 0.12);
+        }
+        .typing {
+            align-self: flex-start; display: flex; gap: 5px; padding: 13px 15px; border-radius: 16px;
+            border-bottom-left-radius: 5px; background: var(--bubble); animation: msg-in 0.3s var(--ease-out) both;
+        }
+        .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: hop 1.1s infinite ease-in-out; }
+        .typing span:nth-child(2) { animation-delay: 0.15s; }
+        .typing span:nth-child(3) { animation-delay: 0.3s; }
+        @keyframes hop { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
+
+        .chips {
+            display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none;
+            transition: opacity 0.3s, max-height 0.35s var(--ease-out), padding 0.35s; max-height: 60px;
+            -webkit-mask: linear-gradient(90deg, #000 85%, transparent); mask: linear-gradient(90deg, #000 85%, transparent);
+        }
+        .chips::-webkit-scrollbar { display: none; }
+        .chips.gone { opacity: 0; max-height: 0; padding-bottom: 0; pointer-events: none; }
+        .chips.disabled .chip { opacity: 0.5; pointer-events: none; }
+        .chip {
+            flex: none; font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+            color: var(--ink); background: var(--card-solid); border: 1px solid var(--line);
+            transition: transform 0.2s var(--ease-spring), border-color 0.2s, box-shadow 0.2s;
+            animation: msg-in 0.45s var(--ease-spring) both;
+        }
+        .chip:nth-child(2) { animation-delay: 0.06s; }
+        .chip:nth-child(3) { animation-delay: 0.12s; }
+        .chip:nth-child(4) { animation-delay: 0.18s; }
+        .chip:hover { transform: translateY(-2px); border-color: var(--brand-2); box-shadow: 0 6px 14px -6px rgba(46, 117, 182, 0.5); }
+        .chip:active { transform: scale(0.95); }
+
+        .input-area { padding: 12px 16px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+        #input {
+            flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px;
+            font: inherit; font-size: 14px; color: var(--ink); background: var(--card-solid); outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        #input:focus { border-color: var(--brand-2); box-shadow: 0 0 0 4px rgba(46, 117, 182, 0.15); }
+        #input:disabled { opacity: 0.6; }
+        .send-btn {
+            position: relative; overflow: hidden; flex: none; width: 46px; border: none; border-radius: 12px;
+            color: #fff; cursor: pointer; display: grid; place-items: center;
+            background: linear-gradient(135deg, var(--brand), var(--brand-2));
+            transition: transform 0.2s var(--ease-spring), filter 0.2s, opacity 0.2s;
+        }
+        .send-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+        .send-btn:active:not(:disabled) { transform: scale(0.92); }
+        .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .send-btn:not(:disabled) svg { animation: nudge 0.4s var(--ease-spring); }
+        @keyframes nudge { from { transform: translate(-4px, 4px); opacity: 0; } }
+
+        /* voice */
+        .voice-panel { padding: 8px 20px 20px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+        .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+        .orb { position: relative; width: 210px; height: 210px; display: grid; place-items: center; --level: 0; }
+        .orb-ring {
+            position: absolute; inset: 56px; border-radius: 50%; background: var(--ring, var(--brand-2));
+            opacity: 0; transition: transform 0.09s linear, opacity 0.3s, background 0.4s;
+        }
+        .orb-spin {
+            position: absolute; inset: 44px; border-radius: 50%; opacity: 0; transition: opacity 0.3s;
+            background: conic-gradient(from 0deg, transparent 0 55%, var(--accent), var(--brand-2) 95%, transparent);
+            -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+        }
+        .mic-btn {
+            position: relative; z-index: 2; overflow: hidden; width: 98px; height: 98px; border-radius: 50%;
+            border: none; cursor: pointer; color: #fff; display: grid; place-items: center;
+            transition: transform 0.25s var(--ease-spring), background 0.4s, box-shadow 0.4s, filter 0.3s;
+        }
+        .mic-btn svg { pointer-events: none; transition: transform 0.3s var(--ease-spring); }
+        .mic-btn.idle { background: linear-gradient(135deg, var(--brand), var(--brand-2)); box-shadow: 0 12px 30px -10px rgba(46, 117, 182, 0.8); }
+        .mic-btn.idle:hover { transform: scale(1.06); }
+        .mic-btn.idle:active, .mic-btn.recording:active { transform: scale(0.94); }
+        .mic-btn.recording { background: linear-gradient(135deg, var(--rec), var(--rec-2)); box-shadow: 0 12px 34px -8px rgba(239, 68, 68, 0.75); }
+        .mic-btn.disabled { background: #94a3b8; cursor: not-allowed; }
+        .mic-btn:focus-visible { outline: 3px solid var(--brand-2); outline-offset: 4px; }
+
+        /* the orb's moods */
+        .stage[data-state="idle"] .r1 { animation: breathe 3.2s ease-out infinite; }
+        .stage[data-state="idle"] .r2 { animation: breathe 3.2s ease-out 1.6s infinite; }
+        .stage[data-state="listening"] .orb-ring { --ring: var(--rec); }
+        .stage[data-state="listening"] .r1 { opacity: 0.22; transform: scale(calc(1.05 + var(--level) * 0.45)); }
+        .stage[data-state="listening"] .r2 { opacity: 0.14; transform: scale(calc(1.1 + var(--level) * 0.7)); }
+        .stage[data-state="listening"] .r3 { opacity: 0.08; transform: scale(calc(1.15 + var(--level) * 0.95)); }
+        .stage[data-state="thinking"] .orb-spin { opacity: 1; animation: spin 1s linear infinite; }
+        .stage[data-state="thinking"] .mic-btn.disabled { background: linear-gradient(135deg, var(--brand), var(--brand-2)); filter: saturate(0.75); }
+        .stage[data-state="thinking"] .mic-btn svg { animation: think 1.4s ease-in-out infinite; }
+        .stage[data-state="speaking"] .orb-ring { --ring: var(--accent); }
+        .stage[data-state="speaking"] .r1 { animation: ripple 1.8s ease-out infinite; }
+        .stage[data-state="speaking"] .r2 { animation: ripple 1.8s ease-out 0.6s infinite; }
+        .stage[data-state="speaking"] .r3 { animation: ripple 1.8s ease-out 1.2s infinite; }
+        .stage[data-state="speaking"] .mic-btn.idle { background: linear-gradient(135deg, #0f766e, var(--accent)); box-shadow: 0 12px 34px -8px rgba(20, 184, 166, 0.75); }
+        .stage[data-state="offline"] .orb { filter: grayscale(1); opacity: 0.7; }
+        @keyframes breathe { 0% { opacity: 0.22; transform: scale(1); } 100% { opacity: 0; transform: scale(1.7); } }
+        @keyframes ripple { 0% { opacity: 0.35; transform: scale(1); } 100% { opacity: 0; transform: scale(2.05); } }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes think { 50% { transform: scale(0.86); opacity: 0.7; } }
+
+        /* waveform under the orb: the caller's real mic level, or the agent talking */
+        .wave { display: flex; align-items: center; justify-content: center; gap: 3px; height: 34px; width: 100%; }
+        .wave i {
+            display: block; width: 4px; height: 100%; border-radius: 4px; background: var(--brand-2);
+            transform: scaleY(0.12); transform-origin: center; opacity: 0.55; transition: transform 0.08s linear, background 0.4s, opacity 0.3s;
+        }
+        .stage[data-state="listening"] .wave i { background: var(--rec); opacity: 0.9; }
+        .stage[data-state="speaking"] .wave i { background: var(--accent); opacity: 0.9; animation: talk 0.9s ease-in-out infinite; animation-delay: var(--d); }
+        .stage[data-state="thinking"] .wave i { animation: scan 1.4s ease-in-out infinite; animation-delay: var(--s); }
+        .stage[data-state="offline"] .wave i { background: var(--muted); opacity: 0.3; }
+        @keyframes talk { 0%, 100% { transform: scaleY(0.15); } 50% { transform: scaleY(var(--h)); } }
+        @keyframes scan { 0%, 100% { transform: scaleY(0.12); opacity: 0.4; } 50% { transform: scaleY(0.45); opacity: 1; } }
+
+        .voice-status { font-size: 14px; font-weight: 500; color: var(--ink); text-align: center; min-height: 20px; }
+        .swap { animation: swap 0.35s var(--ease-out); }
+        @keyframes swap { from { opacity: 0; transform: translateY(5px); filter: blur(2px); } }
+        .hint { font-size: 11.5px; color: var(--muted); }
+        .hint kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--card-solid); }
+
+        .hands-free { font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; cursor: pointer; user-select: none; }
+        #hands-free {
+            appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 38px; height: 22px;
+            border-radius: 999px; background: var(--track); border: 1px solid var(--line); cursor: pointer;
+            transition: background 0.3s;
+        }
+        #hands-free::after {
+            content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+            background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.35s var(--ease-spring);
+        }
+        #hands-free:checked { background: var(--accent); }
+        #hands-free:checked::after { transform: translateX(16px); }
+        #hands-free:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+
+        .cards { display: grid; gap: 8px; width: 100%; }
+        .card { border-radius: 14px; padding: 10px 14px; background: var(--bubble); border: 1px solid var(--line); }
+        .card.reply-card { background: rgba(20, 184, 166, 0.09); }
+        .card-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+        .voice-transcript, .voice-reply { font-size: 14px; line-height: 1.45; color: var(--ink); min-height: 20px; }
+        .placeholder { color: var(--muted); font-style: italic; }
+
+        .voice-log { width: 100%; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; scroll-behavior: smooth; }
+        .voice-log-item { padding: 5px 9px; border-radius: 9px; color: var(--muted); animation: msg-in 0.35s var(--ease-out) both; }
+        .voice-log-item.you { align-self: flex-end; background: rgba(46, 117, 182, 0.12); color: var(--ink); }
+        .voice-log-item.agent-line { align-self: flex-start; background: rgba(20, 184, 166, 0.12); color: var(--ink); }
+        .voice-log-item.sys { align-self: center; font-size: 11px; padding: 2px 8px; }
+
+        /* click ripple */
+        .ripple {
+            position: absolute; border-radius: 50%; pointer-events: none; transform: scale(0);
+            background: rgba(255, 255, 255, 0.45); animation: ripple-out 0.6s ease-out forwards;
+        }
+        @keyframes ripple-out { to { transform: scale(1); opacity: 0; } }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+        }
     </style>
 </head>
 <body>
 <div class="container">
     <div class="header">
-        <h2 id="business-name">AI Assistant</h2>
-        <p>AI Assistant -- Available 24/7</p>
+        <div class="avatar" id="avatar" aria-hidden="true">AI</div>
+        <div>
+            <h2 id="business-name">AI Assistant</h2>
+            <p><span class="live-dot"></span> AI receptionist · available 24/7</p>
+        </div>
     </div>
 
-    <div class="tabs">
-        <div class="tab active" onclick="switchTab('text')">💬 Text Chat</div>
-        <div class="tab" onclick="switchTab('voice')">🎤 Voice Chat</div>
+    <div class="tabs" role="tablist">
+        <div class="tab active" role="tab" tabindex="0" onclick="switchTab('text')">💬 Text Chat</div>
+        <div class="tab" role="tab" tabindex="0" onclick="switchTab('voice')">🎤 Voice Chat</div>
+        <span class="tab-pill" aria-hidden="true"></span>
     </div>
 
     <!-- Text Panel -->
     <div id="text-panel" class="panel active">
         <div id="status-text" class="status disconnected">Connecting...</div>
-        <div id="messages" class="messages"></div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div id="chips" class="chips disabled">
+            <button class="chip" data-q="What are your opening hours?">🕘 Opening hours</button>
+            <button class="chip" data-q="I'd like to book an appointment">📅 Book a visit</button>
+            <button class="chip" data-q="What services do you offer?">✨ Services</button>
+            <button class="chip" data-q="Where are you located?">📍 Location</button>
+        </div>
         <div class="input-area">
-            <input id="input" type="text" placeholder="Ask me anything..." disabled />
-            <button id="send-btn" onclick="sendMessage()" disabled>Send</button>
+            <input id="input" type="text" placeholder="Ask me anything..." autocomplete="off" disabled />
+            <button id="send-btn" class="send-btn" onclick="sendMessage()" aria-label="Send" disabled>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+            </button>
         </div>
     </div>
 
@@ -73,11 +340,27 @@
     <div id="voice-panel" class="panel">
         <div class="voice-panel">
             <div id="status-voice" class="status disconnected">Connecting...</div>
-            <button id="mic-btn" class="mic-btn disabled" onclick="toggleRecording()">🎤</button>
-            <div class="voice-status" id="voice-status">Press mic to speak</div>
+            <div class="stage" id="stage" data-state="offline">
+                <div class="orb">
+                    <span class="orb-ring r1"></span><span class="orb-ring r2"></span><span class="orb-ring r3"></span>
+                    <span class="orb-spin"></span>
+                    <button id="mic-btn" class="mic-btn disabled" onclick="toggleRecording()" aria-label="Talk to the assistant"></button>
+                </div>
+                <div class="wave" id="wave" aria-hidden="true"></div>
+                <div class="voice-status" id="voice-status" aria-live="polite">Press mic to speak</div>
+                <div class="hint">Tip: press <kbd>Space</kbd> to talk</div>
+            </div>
             <label class="hands-free"><input type="checkbox" id="hands-free"> Hands-free: just talk, no need to press stop</label>
-            <div class="voice-transcript" id="voice-transcript">Your speech will appear here...</div>
-            <div class="voice-reply" id="voice-reply">Agent reply will appear here...</div>
+            <div class="cards">
+                <div class="card">
+                    <div class="card-label">You</div>
+                    <div class="voice-transcript placeholder" id="voice-transcript">Your speech will appear here...</div>
+                </div>
+                <div class="card reply-card">
+                    <div class="card-label">Assistant</div>
+                    <div class="voice-reply placeholder" id="voice-reply">Agent reply will appear here...</div>
+                </div>
+            </div>
             <div class="voice-log" id="voice-log"></div>
         </div>
     </div>
@@ -93,6 +376,8 @@
         if (!b.name) return;
         document.title = `${b.name} -- AI Assistant`;
         document.getElementById("business-name").textContent = b.name;
+        const initials = b.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+        if (initials) document.getElementById("avatar").textContent = initials;
     });
     // connect back to whichever host served this page (works for localhost, 127.0.0.1, a domain, https)
     const WS_BASE = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -103,6 +388,13 @@
     let recording = null;      // the current recording: { handsFree, endedBy }
     let autoListenNext = false; // hands-free: reopen the mic when the reply has finished
     const handsFreeOn = () => document.getElementById("hands-free").checked;
+
+    const MIC_ICON = '<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/></svg>';
+    const STOP_ICON = '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>';
+    function setMicIcon(recordingNow) {
+        document.getElementById("mic-btn").innerHTML = recordingNow ? STOP_ICON : MIC_ICON;
+    }
+    setMicIcon(false);
 
     // Reconnect dropped sockets with backoff (1s, 2s, 4s ... 15s). The session id stays the same,
     // so the conversation continues. Close code 1008 = rejected by the server's policy: don't retry.
@@ -118,10 +410,12 @@
     const inputEl = document.getElementById("input");
     const sendBtn = document.getElementById("send-btn");
     const statusTextEl = document.getElementById("status-text");
+    const chipsEl = document.getElementById("chips");
 
     function setTextInput(enabled) {
         inputEl.disabled = !enabled;
         sendBtn.disabled = !enabled;
+        chipsEl.classList.toggle("disabled", !enabled);
     }
 
     function connectTextWs() {
@@ -161,6 +455,7 @@
                 textPending = false;
                 addMessage("agent", data.type === "error" ? data.message : data.reply, data.intent);
                 setTextInput(true);
+                inputEl.focus();
             }
         };
     }
@@ -173,7 +468,16 @@
         textPending = true;
         inputEl.value = "";
         setTextInput(false);
+        chipsEl.classList.add("gone");   // the suggestions are only for getting started
     }
+
+    // suggestion chips: one click asks the question
+    chipsEl.addEventListener("click", (e) => {
+        const chip = e.target.closest(".chip");
+        if (!chip || inputEl.disabled) return;
+        inputEl.value = chip.dataset.q;
+        sendMessage();
+    });
 
     function addMessage(role, text, intent = "") {
         const div = document.createElement("div");
@@ -192,7 +496,8 @@
     function addTyping() {
         const div = document.createElement("div");
         div.className = "typing"; div.id = "typing";
-        div.textContent = "Assistant is typing...";
+        div.setAttribute("aria-label", "Assistant is typing");
+        div.innerHTML = "<span></span><span></span><span></span>";
         messagesEl.appendChild(div);
         messagesEl.scrollTop = messagesEl.scrollHeight;
     }
@@ -303,6 +608,7 @@
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
         mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        startMeter(stream);
         // Stream the recording while the caller speaks, so the server transcribes it live and
         // the transcript is nearly ready when they stop. Sends go through one promise chain so
         // chunks can't overtake each other.
@@ -337,7 +643,7 @@
         mediaRecorder.start(250);   // a chunk every 250 ms
         isRecording = true;
         micBtn.className = "mic-btn recording";
-        micBtn.textContent = "⏹";
+        setMicIcon(true);
         if (!whileAgentSpeaks) {
             document.getElementById("voice-status").textContent =
                 thisRecording.handsFree ? "Listening... just talk" : "Recording... press to stop";
@@ -354,7 +660,8 @@
         mediaRecorder.stop();
         mediaRecorder.stream.getTracks().forEach(t => t.stop());
         isRecording = false;
-        document.getElementById("mic-btn").textContent = "🎤";
+        stopMeter();
+        setMicIcon(false);
     }
 
     // The reply arrives in small mp3 pieces as it is synthesised. Where the browser can play a
@@ -493,11 +800,134 @@
     function addVoiceLog(text) {
         const log = document.getElementById("voice-log");
         const item = document.createElement("div");
-        item.className = "voice-log-item";
+        const kind = text.startsWith("You: ") ? "you" : text.startsWith("Agent: ") ? "agent-line" : "sys";
+        item.className = `voice-log-item ${kind}`;
         item.textContent = text;
         log.appendChild(item);
         log.scrollTop = log.scrollHeight;
     }
+
+    // ── Motion: the orb and waveform follow what the voice chat is doing ──
+    // Only reads the state above (mic button class, connection, playing audio), so it can't change it.
+    const stageEl = document.getElementById("stage");
+    const waveEl = document.getElementById("wave");
+    const WAVE_BARS = 25;
+    const bars = [];
+    for (let i = 0; i < WAVE_BARS; i++) {
+        const bar = document.createElement("i");
+        const fromCentre = Math.abs(i - (WAVE_BARS - 1) / 2) / ((WAVE_BARS - 1) / 2);
+        bar.style.setProperty("--h", (0.35 + 0.65 * (1 - fromCentre) * (0.6 + 0.4 * Math.random())).toFixed(2));
+        bar.style.setProperty("--d", `${(-Math.random() * 0.9).toFixed(2)}s`);
+        bar.style.setProperty("--s", `${(i * 0.05).toFixed(2)}s`);
+        waveEl.appendChild(bar);
+        bars.push(bar);
+    }
+
+    function orbState() {
+        const mic = document.getElementById("mic-btn").className;
+        const connected = document.getElementById("status-voice").textContent === "Connected";
+        if (!connected && mic.includes("disabled")) return "offline";
+        if (currentAudio) return "speaking";
+        if (mic.includes("recording")) return "listening";
+        if (mic.includes("disabled")) return "thinking";
+        return "idle";
+    }
+    let orbQueued = false;
+    function updateOrb() {
+        if (orbQueued) return;
+        orbQueued = true;
+        requestAnimationFrame(() => {
+            orbQueued = false;
+            const state = orbState();
+            if (stageEl.dataset.state === state) return;
+            stageEl.dataset.state = state;
+            if (state !== "listening") bars.forEach((b) => (b.style.transform = ""));
+        });
+    }
+
+    // replay a small entrance whenever a line of text changes, and drop the placeholder look
+    function animateOnChange(el) {
+        new MutationObserver(() => {
+            el.classList.remove("placeholder", "swap");
+            void el.offsetWidth;   // restart the animation
+            el.classList.add("swap");
+            updateOrb();
+        }).observe(el, { childList: true, characterData: true, subtree: true });
+    }
+    ["voice-status", "voice-transcript", "voice-reply"].forEach((id) => animateOnChange(document.getElementById(id)));
+    new MutationObserver(updateOrb).observe(document.getElementById("mic-btn"), { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(updateOrb).observe(document.getElementById("status-voice"), { childList: true });
+
+    // live mic level: an analyser on the recording (it doesn't play anything, so it can't echo)
+    let meterCtx = null;
+    let meter = null;
+    function startMeter(micStream) {
+        stopMeter();
+        try {
+            meterCtx = meterCtx || new AudioContext();
+            meterCtx.resume().catch(() => {});
+            const source = meterCtx.createMediaStreamSource(micStream);
+            const analyser = meterCtx.createAnalyser();
+            analyser.fftSize = 64;
+            analyser.smoothingTimeConstant = 0.55;
+            source.connect(analyser);
+            const data = new Uint8Array(analyser.frequencyBinCount);
+            const m = { source, analyser, data };
+            meter = m;
+            const centre = (WAVE_BARS - 1) / 2;
+            const tick = () => {
+                if (meter !== m) return;
+                analyser.getByteFrequencyData(data);
+                let sum = 0;
+                for (let k = 1; k <= centre + 1; k++) sum += data[k];
+                const level = Math.min(1, sum / ((centre + 1) * 255) * 1.6);
+                stageEl.querySelector(".orb").style.setProperty("--level", level.toFixed(3));
+                if (stageEl.dataset.state === "listening") {
+                    bars.forEach((bar, i) => {   // low frequencies in the middle, mirrored outwards
+                        const v = data[Math.abs(i - centre) + 1] / 255;
+                        bar.style.transform = `scaleY(${(0.12 + Math.min(1, v * 1.25) * 0.88).toFixed(3)})`;
+                    });
+                }
+                requestAnimationFrame(tick);
+            };
+            tick();
+        } catch (e) {
+            meter = null;   // no level display; recording works the same
+        }
+    }
+    function stopMeter() {
+        if (!meter) return;
+        try { meter.source.disconnect(); } catch (e) { /* already gone */ }
+        meter = null;
+        stageEl.querySelector(".orb").style.setProperty("--level", "0");
+    }
+
+    // Space talks, like the mic button, when the voice tab is open and you're not typing
+    document.addEventListener("keydown", (e) => {
+        if (e.code !== "Space" || e.repeat) return;
+        if (!document.getElementById("voice-panel").classList.contains("active")) return;
+        if (e.target.closest("input, textarea, button, label, [role=tab]")) return;
+        e.preventDefault();
+        toggleRecording();
+    });
+
+    // a soft ripple from where a button is pressed
+    document.addEventListener("pointerdown", (e) => {
+        const host = e.target.closest(".mic-btn, .send-btn, .chip");
+        if (!host || host.disabled || host.classList.contains("disabled")) return;
+        const rect = host.getBoundingClientRect();
+        const size = Math.max(rect.width, rect.height) * 2;
+        const ripple = document.createElement("span");
+        ripple.className = "ripple";
+        ripple.style.width = ripple.style.height = `${size}px`;
+        ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+        ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+        if (host.classList.contains("chip")) ripple.style.background = "rgba(46, 117, 182, 0.25)";
+        host.style.position = host.style.position || "relative";
+        host.style.overflow = "hidden";
+        host.appendChild(ripple);
+        ripple.addEventListener("animationend", () => ripple.remove());
+    });
 
     // ── Tab Switching ───────────────────────────────────────────
     function switchTab(tab) {
@@ -505,8 +935,12 @@
         document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
         document.querySelector(`[onclick="switchTab('${tab}')"]`).classList.add("active");
         document.getElementById(`${tab}-panel`).classList.add("active");
+        document.querySelector(".tabs").classList.toggle("on-voice", tab === "voice");
         if (tab === "voice" && !voiceWs) connectVoiceWs();
     }
+    document.querySelectorAll(".tab").forEach((t) => t.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.click(); }
+    }));
 </script>
 </body>
 </html>
