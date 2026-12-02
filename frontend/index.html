@@ -7,40 +7,44 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%232e75b6'/%3E%3Crect x='9.5' y='5' width='5' height='9' rx='2.5' fill='white'/%3E%3Cpath d='M7 11.5a5 5 0 0 0 10 0M12 16.5V19' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
     <style>
         :root {
-            --bg: #eef3f9;
-            --card: rgba(255, 255, 255, 0.86);
-            --card-solid: #ffffff;
+            --bg: #e6edf7;
+            --card: rgba(255, 255, 255, 0.38);
+            --card-solid: rgba(255, 255, 255, 0.66);
+            --edge: rgba(255, 255, 255, 0.65);
             --ink: #142235;
-            --muted: #64748b;
-            --line: rgba(20, 34, 53, 0.09);
+            --muted: #55657a;
+            --line: rgba(255, 255, 255, 0.6);
             --brand: #1f4e79;
             --brand-2: #2e75b6;
             --accent: #14b8a6;
             --rec: #ef4444;
             --rec-2: #f97316;
             --ok: #16a34a;
-            --bubble: #eef3f9;
-            --track: rgba(20, 34, 53, 0.06);
-            --blob-1: rgba(46, 117, 182, 0.35);
-            --blob-2: rgba(20, 184, 166, 0.28);
+            --bubble: rgba(255, 255, 255, 0.58);
+            --track: rgba(255, 255, 255, 0.32);
+            --blob-1: rgba(46, 117, 182, 0.55);
+            --blob-2: rgba(20, 184, 166, 0.5);
+            --blob-3: rgba(129, 140, 248, 0.42);
             --shadow: 0 24px 60px -20px rgba(20, 34, 53, 0.35);
             --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
             --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
         }
         @media (prefers-color-scheme: dark) {
             :root {
-                --bg: #0b1320;
-                --card: rgba(17, 27, 42, 0.86);
-                --card-solid: #111b2a;
+                --bg: #070d18;
+                --card: rgba(15, 23, 38, 0.42);
+                --card-solid: rgba(255, 255, 255, 0.1);
+                --edge: rgba(255, 255, 255, 0.14);
                 --ink: #e6edf6;
-                --muted: #94a3b8;
-                --line: rgba(230, 237, 246, 0.09);
+                --muted: #9fb0c6;
+                --line: rgba(255, 255, 255, 0.12);
                 --brand: #3b82c4;
                 --brand-2: #60a5fa;
-                --bubble: #1a2738;
-                --track: rgba(230, 237, 246, 0.07);
-                --blob-1: rgba(59, 130, 196, 0.30);
-                --blob-2: rgba(20, 184, 166, 0.20);
+                --bubble: rgba(255, 255, 255, 0.08);
+                --track: rgba(255, 255, 255, 0.06);
+                --blob-1: rgba(59, 130, 196, 0.45);
+                --blob-2: rgba(20, 184, 166, 0.32);
+                --blob-3: rgba(129, 140, 248, 0.28);
                 --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
             }
         }
@@ -59,12 +63,17 @@
         }
         body::before { background: var(--blob-1); top: -14vmax; left: -12vmax; animation: drift 22s ease-in-out infinite alternate; }
         body::after { background: var(--blob-2); bottom: -16vmax; right: -12vmax; animation: drift 26s ease-in-out infinite alternate-reverse; }
+        .bg-blob {
+            position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; filter: blur(70px);
+            width: 34vmax; height: 34vmax; top: 30%; left: 55%; background: var(--blob-3);
+            animation: drift 30s ease-in-out infinite alternate;
+        }
         @keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.15); } }
 
         .container {
             width: min(460px, 100%); background: var(--card); border-radius: 22px;
-            box-shadow: var(--shadow); overflow: hidden; border: 1px solid var(--line);
-            backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+            box-shadow: var(--shadow), inset 0 1px 0 var(--edge); overflow: hidden; border: 1px solid var(--edge);
+            backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%);
             animation: rise 0.6s var(--ease-out) both;
         }
         @keyframes rise { from { opacity: 0; transform: translateY(18px) scale(0.98); } }
@@ -72,7 +81,9 @@
         /* header */
         .header {
             display: flex; align-items: center; gap: 14px; padding: 18px 20px; color: #fff;
-            background: linear-gradient(120deg, #1f4e79, #2e75b6, #14b8a6, #1f4e79);
+            background: linear-gradient(120deg, rgba(31, 78, 121, 0.9), rgba(46, 117, 182, 0.84), rgba(13, 148, 136, 0.84), rgba(31, 78, 121, 0.9));
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.18);
             background-size: 300% 100%; animation: sheen 14s ease infinite;
         }
         @keyframes sheen { 50% { background-position: 100% 0; } }
@@ -157,12 +168,10 @@
         @keyframes hop { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
 
         .chips {
-            display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none;
-            transition: opacity 0.3s, max-height 0.35s var(--ease-out), padding 0.35s; max-height: 60px;
-            -webkit-mask: linear-gradient(90deg, #000 85%, transparent); mask: linear-gradient(90deg, #000 85%, transparent);
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px 16px 12px;
+            transition: opacity 0.3s, max-height 0.35s var(--ease-out), padding 0.35s; max-height: 120px;
         }
-        .chips::-webkit-scrollbar { display: none; }
-        .chips.gone { opacity: 0; max-height: 0; padding-bottom: 0; pointer-events: none; }
+        .chips.gone { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; pointer-events: none; overflow: hidden; }
         .chips.disabled .chip { opacity: 0.5; pointer-events: none; }
         .chip {
             flex: none; font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
@@ -173,10 +182,10 @@
         .chip:nth-child(2) { animation-delay: 0.06s; }
         .chip:nth-child(3) { animation-delay: 0.12s; }
         .chip:nth-child(4) { animation-delay: 0.18s; }
-        .chip:hover { transform: translateY(-2px); border-color: var(--brand-2); box-shadow: 0 6px 14px -6px rgba(46, 117, 182, 0.5); }
+        .chip:hover { transform: translateY(-2px); border-color: var(--brand-2); background: var(--bubble); box-shadow: 0 6px 16px -6px rgba(46, 117, 182, 0.55); }
         .chip:active { transform: scale(0.95); }
 
-        .input-area { padding: 12px 16px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+        .input-area { padding: 12px 16px 16px; border-top: 1px solid var(--track); display: flex; gap: 8px; }
         #input {
             flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px;
             font: inherit; font-size: 14px; color: var(--ink); background: var(--card-solid); outline: none;
@@ -303,6 +312,7 @@
     </style>
 </head>
 <body>
+<div class="bg-blob" aria-hidden="true"></div>
 <div class="container">
     <div class="header">
         <div class="avatar" id="avatar" aria-hidden="true">AI</div>
