@@ -11,7 +11,10 @@ const run = (cmd, opts = {}) => {
   console.log(`> ${cmd}`);
   execSync(cmd, {stdio: 'inherit', ...opts});
 };
-const GIF_FPS = 12;
+// The dark design's glowing orb and aurora move constantly, so every frame differs: 10 fps,
+// 128 colours and no dithering keep the GIF ~5 MB (12 fps / 256 colours / bayer was 8 MB).
+const GIF_FPS = 10;
+const GIF_COLORS = 128;
 const GIF_WIDTH = 800;
 
 // Resample the timestamped frames to a constant 25 fps: slot k (at k * 40 ms) shows the frame that
@@ -44,6 +47,6 @@ run('npx remotion render src/index.ts Demo out/demo.mp4 --public-dir=out --log=e
 
 fs.mkdirSync('../docs', {recursive: true});
 const filters = `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos`;
-run(`ffmpeg -v error -y -i out/demo.mp4 -vf "${filters},palettegen=stats_mode=diff" out/palette.png`);
-run(`ffmpeg -v error -y -i out/demo.mp4 -i out/palette.png -lavfi "${filters} [x]; [x][1:v] paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" ../docs/demo.gif`);
+run(`ffmpeg -v error -y -i out/demo.mp4 -vf "${filters},palettegen=stats_mode=diff:max_colors=${GIF_COLORS}" out/palette.png`);
+run(`ffmpeg -v error -y -i out/demo.mp4 -i out/palette.png -lavfi "${filters} [x]; [x][1:v] paletteuse=dither=none:diff_mode=rectangle" ../docs/demo.gif`);
 console.log(`docs/demo.gif: ${(fs.statSync('../docs/demo.gif').size / 1024 / 1024).toFixed(1)} MB`);

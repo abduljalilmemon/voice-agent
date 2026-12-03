@@ -19,7 +19,12 @@ type Caption = {speaker: 'caller' | 'agent'; start: number; words: Word[]};
 
 const events = capture.events as Event[];
 const sec = (e: Event) => e.t / 1000;
-const COLORS = {bg: '#0f2a44', panel: '#13355a', line: '#2c5a85', text: '#ffffff', dim: '#9cc3e6', accent: '#4ade80'};
+// the app's dark design: near-black navy, blue glow, green only for success
+const COLORS = {
+  bg: '#04060e', panel: 'rgba(59,130,246,0.07)', panelEdge: 'rgba(96,165,250,0.28)', line: 'rgba(255,255,255,0.12)',
+  text: '#eef3ff', dim: '#8a97b4', blue: '#3b82f6', unread: '#3b4a6b', accent: '#22c55e',
+};
+const BACKDROP = 'radial-gradient(circle at 30% 45%, rgba(37,99,235,0.28) 0%, rgba(4,6,14,0) 55%), #04060e';
 const FONT = '"Segoe UI", Arial, sans-serif';
 
 // ── timeline derived from the real events ──────────────────────
@@ -70,8 +75,10 @@ const BOOKING = events.find((e) => e.booking_confirmed) as Event | undefined;
 const Chip: React.FC<{label: string; active: boolean}> = ({label, active}) => (
   <div style={{
     flex: 1, textAlign: 'center', padding: '9px 4px', borderRadius: 10, fontSize: 15, fontWeight: 600,
-    color: active ? '#0f2a44' : COLORS.dim, background: active ? COLORS.accent : 'transparent',
-    border: `1px solid ${active ? COLORS.accent : COLORS.line}`,
+    color: active ? '#ffffff' : COLORS.dim,
+    background: active ? 'linear-gradient(135deg, #2563eb, #3b82f6 60%, #60a5fa)' : 'transparent',
+    border: `1px solid ${active ? COLORS.blue : COLORS.line}`,
+    boxShadow: active ? '0 6px 20px -6px rgba(59,130,246,0.7)' : 'none',
   }}>{label}</div>
 );
 
@@ -88,7 +95,7 @@ const CaptionCard: React.FC<{t: number}> = ({t}) => {
       </div>
       <div style={{fontSize: 22, lineHeight: 1.45, fontWeight: 500}}>
         {current.words.map((w, i) => (
-          <span key={i} style={{color: local >= w.start ? COLORS.text : '#4f7aa3'}}>{w.text} </span>
+          <span key={i} style={{color: local >= w.start ? COLORS.text : COLORS.unread}}>{w.text} </span>
         ))}
       </div>
     </div>
@@ -104,10 +111,10 @@ const Main: React.FC = () => {
   const scale = 560 / height;
 
   return (
-    <AbsoluteFill style={{background: COLORS.bg, fontFamily: FONT, color: COLORS.text}}>
+    <AbsoluteFill style={{background: BACKDROP, fontFamily: FONT, color: COLORS.text}}>
       <div style={{
         position: 'absolute', left: 28, top: 20, width: width * scale, height: 560,
-        borderRadius: 14, overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
+        borderRadius: 14, overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.6), 0 0 50px -12px rgba(59,130,246,0.45)',
       }}>
         <OffthreadVideo src={staticFile('capture.mp4')} playbackRate={SPEED} muted
           style={{width: width * scale, height: 560}} />
@@ -127,7 +134,8 @@ const Main: React.FC = () => {
           <Chip label="Text-to-speech" active={stage === 'tts' || stage === 'speaking'} />
         </div>
 
-        <div style={{background: COLORS.panel, borderRadius: 14, padding: '18px 20px', minHeight: 160}}>
+        <div style={{background: COLORS.panel, border: `1px solid ${COLORS.panelEdge}`, borderRadius: 18, padding: '18px 20px', minHeight: 160,
+          boxShadow: 'inset 0 0 30px rgba(59,130,246,0.08)'}}>
           <CaptionCard t={t} />
         </div>
 
@@ -135,8 +143,9 @@ const Main: React.FC = () => {
           {shown.map((f, i) => (
             <div key={`${f.t}-${i}`} style={{
               fontSize: 16, padding: '9px 12px', borderRadius: 10,
-              background: f.good ? 'rgba(74,222,128,0.16)' : 'rgba(255,255,255,0.05)',
-              color: f.good ? COLORS.accent : '#d5e5f5', fontWeight: f.good ? 700 : 400,
+              background: f.good ? 'rgba(34,197,94,0.14)' : 'rgba(255,255,255,0.04)',
+              border: `1px solid ${f.good ? 'rgba(34,197,94,0.35)' : COLORS.line}`,
+              color: f.good ? COLORS.accent : '#d5e0f5', fontWeight: f.good ? 700 : 400,
               opacity: interpolate(t - f.t, [0, 0.4], [0, 1], {extrapolateRight: 'clamp'}),
             }}>{f.good ? '✓ ' : ''}{f.text}</div>
           ))}
@@ -154,13 +163,13 @@ const Outro: React.FC = () => {
   });
   return (
     <AbsoluteFill style={{
-      background: 'radial-gradient(circle at 50% 40%, #1f4e79 0%, #0f2a44 70%)', fontFamily: FONT, color: COLORS.text,
+      background: 'radial-gradient(circle at 50% 42%, #0b1d4f 0%, #04060e 62%)', fontFamily: FONT, color: COLORS.text,
       justifyContent: 'center', alignItems: 'center', textAlign: 'center',
     }}>
       <div style={{fontSize: 44, fontWeight: 700, color: COLORS.accent, ...appear(0)}}>
         ✓ Booking #{String(BOOKING?.booking_id ?? '')} saved
       </div>
-      <div style={{fontSize: 22, color: '#d5e5f5', marginTop: 16, ...appear(8)}}>
+      <div style={{fontSize: 22, color: '#d5e0f5', marginTop: 16, ...appear(8)}}>
         Two questions by text, then a booking made by voice
       </div>
       <div style={{fontSize: 18, color: COLORS.dim, marginTop: 34, ...appear(16)}}>

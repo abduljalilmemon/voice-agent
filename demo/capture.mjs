@@ -41,6 +41,8 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 await page.setViewport(VIEWPORT);
+// headless Chrome reports a light system theme: record the dark design (the page follows the system)
+await page.emulateMediaFeatures([{name: 'prefers-color-scheme', value: 'dark'}]);
 
 const events = [];
 let recordingStartedAt = null;
@@ -127,6 +129,10 @@ async function askByVoice(clipFile, seconds) {
 }
 
 await page.goto(`${BASE}/static/index.html`, {waitUntil: 'networkidle0'});
+// Pause the purely decorative motion (drifting background, halos, status-dot pulses): it changes
+// pixels across the whole frame every frame, which made the GIF five times larger. The orb,
+// aurora, waveform and typing dots -- what the agent is doing -- keep moving.
+await page.addStyleTag({content: `body::before, .bg-blob, .avatar::after, .live-dot, .status::before { animation: none !important; }`});
 await page.waitForFunction(() => document.querySelector('#status-text').textContent === 'Connected');
 
 // Chrome sends a frame whenever the page changes, stamped with the time it was drawn (epoch seconds)
