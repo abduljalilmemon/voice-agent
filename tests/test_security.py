@@ -213,3 +213,18 @@ def test_the_client_ip_diagnostic_shows_what_the_limiter_sees(client, monkeypatc
     seen = client.get("/debug/client-ip", headers={**ADMIN, "X-Forwarded-For": "6.6.6.6, 203.0.113.7"}).json()
     assert seen == {"connection": "testclient", "x_forwarded_for": ["6.6.6.6, 203.0.113.7"],
                     "trusted_proxy_hops": 1, "client_ip": "203.0.113.7"}
+
+
+# ── Public pages ───────────────────────────────────────────────
+
+def test_the_bare_address_opens_the_chat_page(client):
+    # Hugging Face Spaces (and people) open "/": it must lead to the page, not to JSON
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code in (302, 307)
+    assert response.headers["location"] == "/static/index.html"
+    page = client.get("/")
+    assert page.status_code == 200 and 'id="mic-btn"' in page.text
+
+
+def test_health_check_still_answers_json(client):
+    assert client.get("/health").json() == {"status": "healthy"}

@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
@@ -158,9 +159,10 @@ async def send_error(websocket: WebSocket, message: str):
 
 # ── REST Endpoints ─────────────────────────────────────────────
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def root():
-    return {"status": "running", "service": "Voice Agent API"}
+    # people (and Hugging Face Spaces) open the bare address: send them to the chat page
+    return RedirectResponse("/static/index.html")
 
 @app.get("/health")
 def health():
