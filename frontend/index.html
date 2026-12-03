@@ -4,120 +4,133 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Assistant</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%232e75b6'/%3E%3Crect x='9.5' y='5' width='5' height='9' rx='2.5' fill='white'/%3E%3Cpath d='M7 11.5a5 5 0 0 0 10 0M12 16.5V19' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%232563eb'/%3E%3Crect x='9.5' y='5' width='5' height='9' rx='2.5' fill='white'/%3E%3Cpath d='M7 11.5a5 5 0 0 0 10 0M12 16.5V19' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
     <style>
         :root {
-            --bg: #e6edf7;
-            --card: rgba(255, 255, 255, 0.38);
-            --card-solid: rgba(255, 255, 255, 0.66);
-            --edge: rgba(255, 255, 255, 0.65);
-            --ink: #142235;
-            --muted: #55657a;
-            --line: rgba(255, 255, 255, 0.6);
-            --brand: #1f4e79;
-            --brand-2: #2e75b6;
-            --accent: #14b8a6;
+            --bg: #04060e;
+            --band-1: #0a1a4d;
+            --band-2: #10307f;
+            --band-3: #071232;
+            --card: rgba(6, 10, 24, 0.74);
+            --edge: rgba(120, 160, 255, 0.16);
+            --ink: #eef3ff;
+            --muted: #8a97b4;
+            --line: rgba(255, 255, 255, 0.09);
+            --brand: #2563eb;
+            --brand-2: #3b82f6;
+            --glow: rgba(59, 130, 246, 0.6);
+            --accent: #22d3ee;
             --rec: #ef4444;
             --rec-2: #f97316;
-            --ok: #16a34a;
-            --bubble: rgba(255, 255, 255, 0.58);
-            --track: rgba(255, 255, 255, 0.32);
-            --blob-1: rgba(46, 117, 182, 0.55);
-            --blob-2: rgba(20, 184, 166, 0.5);
-            --blob-3: rgba(129, 140, 248, 0.42);
-            --shadow: 0 24px 60px -20px rgba(20, 34, 53, 0.35);
+            --ok: #22c55e;
+            --bubble: rgba(255, 255, 255, 0.035);
+            --bubble-edge: rgba(96, 165, 250, 0.28);
+            --bubble-user: rgba(255, 255, 255, 0.08);
+            --field: rgba(255, 255, 255, 0.05);
+            --track: rgba(255, 255, 255, 0.05);
+            --mic-off: #334155;
+            --tag: #93c5fd;
+            --aurora: 0.4;
+            --shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.85), 0 0 70px -20px rgba(59, 130, 246, 0.45);
             --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
             --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+            color-scheme: dark;
         }
-        @media (prefers-color-scheme: dark) {
+        @media (prefers-color-scheme: light) {
             :root {
-                --bg: #070d18;
-                --card: rgba(15, 23, 38, 0.42);
-                --card-solid: rgba(255, 255, 255, 0.1);
-                --edge: rgba(255, 255, 255, 0.14);
-                --ink: #e6edf6;
-                --muted: #9fb0c6;
-                --line: rgba(255, 255, 255, 0.12);
-                --brand: #3b82c4;
-                --brand-2: #60a5fa;
-                --bubble: rgba(255, 255, 255, 0.08);
-                --track: rgba(255, 255, 255, 0.06);
-                --blob-1: rgba(59, 130, 196, 0.45);
-                --blob-2: rgba(20, 184, 166, 0.32);
-                --blob-3: rgba(129, 140, 248, 0.28);
-                --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+                --bg: #e9effb;
+                --band-1: #c9d8f6;
+                --band-2: #b3c8f1;
+                --band-3: #dce6fa;
+                --card: rgba(255, 255, 255, 0.72);
+                --edge: rgba(37, 99, 235, 0.16);
+                --ink: #0e1a33;
+                --muted: #5a6a87;
+                --line: rgba(14, 26, 51, 0.09);
+                --glow: rgba(59, 130, 246, 0.45);
+                --bubble: rgba(255, 255, 255, 0.85);
+                --bubble-edge: rgba(59, 130, 246, 0.3);
+                --bubble-user: rgba(37, 99, 235, 0.08);
+                --field: rgba(255, 255, 255, 0.9);
+                --track: rgba(14, 26, 51, 0.06);
+                --mic-off: #94a3b8;
+                --tag: #1d4ed8;
+                --aurora: 0.3;
+                --shadow: 0 30px 70px -28px rgba(30, 58, 138, 0.45), 0 0 60px -24px rgba(59, 130, 246, 0.35);
+                color-scheme: light;
             }
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            font-family: "Poppins", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
             background: var(--bg); color: var(--ink);
             display: flex; justify-content: center; align-items: flex-start;
-            min-height: 100vh; padding: clamp(16px, 7vh, 72px) 16px 24px; overflow-x: hidden;
+            min-height: 100vh; padding: clamp(16px, 6vh, 64px) 16px 24px; overflow-x: hidden;
+            transition: background 0.4s, color 0.4s;
         }
-        /* slowly drifting colour behind the card */
-        body::before, body::after {
-            content: ""; position: fixed; z-index: -1; border-radius: 50%; filter: blur(70px);
-            width: 46vmax; height: 46vmax; pointer-events: none;
+        /* soft vertical bands of blue behind the card */
+        body::before {
+            content: ""; position: fixed; inset: -40px; z-index: -2; pointer-events: none; filter: blur(14px);
+            background: repeating-linear-gradient(90deg, var(--band-1) 0 7vw, var(--band-2) 7vw 11vw, var(--band-3) 11vw 18vw, var(--band-2) 18vw 21vw);
+            animation: bands 30s linear infinite;
         }
-        body::before { background: var(--blob-1); top: -14vmax; left: -12vmax; animation: drift 22s ease-in-out infinite alternate; }
-        body::after { background: var(--blob-2); bottom: -16vmax; right: -12vmax; animation: drift 26s ease-in-out infinite alternate-reverse; }
+        body::after {
+            content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+            background: radial-gradient(ellipse at 50% 40%, transparent 0, var(--bg) 78%);
+        }
+        @keyframes bands { to { transform: translateX(21vw); } }
         .bg-blob {
-            position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; filter: blur(70px);
-            width: 34vmax; height: 34vmax; top: 30%; left: 55%; background: var(--blob-3);
-            animation: drift 30s ease-in-out infinite alternate;
+            position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; filter: blur(80px);
+            width: 520px; height: 520px; top: 8%; left: 50%; margin-left: -260px; background: var(--glow); opacity: 0.35;
+            animation: breathe-bg 9s ease-in-out infinite alternate;
         }
-        @keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.15); } }
+        @keyframes breathe-bg { to { transform: scale(1.15); opacity: 0.5; } }
 
         .container {
-            width: min(460px, 100%); background: var(--card); border-radius: 22px;
-            box-shadow: var(--shadow), inset 0 1px 0 var(--edge); overflow: hidden; border: 1px solid var(--edge);
-            backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%);
+            width: min(420px, 100%); background: var(--card); border-radius: 34px;
+            box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06); overflow: hidden; border: 1px solid var(--edge);
+            backdrop-filter: blur(24px) saturate(150%); -webkit-backdrop-filter: blur(24px) saturate(150%);
             animation: rise 0.6s var(--ease-out) both;
+            transition: background 0.4s, border-color 0.4s;
         }
         @keyframes rise { from { opacity: 0; transform: translateY(18px) scale(0.98); } }
 
         /* header */
-        .header {
-            display: flex; align-items: center; gap: 14px; padding: 18px 20px; color: #fff;
-            background: linear-gradient(120deg, rgba(31, 78, 121, 0.9), rgba(46, 117, 182, 0.84), rgba(13, 148, 136, 0.84), rgba(31, 78, 121, 0.9));
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.18);
-            background-size: 300% 100%; animation: sheen 14s ease infinite;
-        }
-        @keyframes sheen { 50% { background-position: 100% 0; } }
+        .header { display: grid; grid-template-columns: 42px 1fr 42px; align-items: center; gap: 10px; padding: 20px 24px 6px; }
         .avatar {
-            position: relative; flex: none; width: 46px; height: 46px; border-radius: 14px;
-            display: grid; place-items: center; font-weight: 700; letter-spacing: 0.5px;
-            background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.35);
+            position: relative; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+            font-size: 13px; font-weight: 700; color: #fff; letter-spacing: 0.4px;
+            background: radial-gradient(circle at 35% 30%, #93c5fd, var(--brand-2) 45%, #1e3a8a);
+            box-shadow: 0 0 18px var(--glow);
         }
         .avatar::after {
-            content: ""; position: absolute; inset: -4px; border-radius: 18px;
-            border: 2px solid rgba(255, 255, 255, 0.45); animation: halo 2.8s ease-out infinite;
+            content: ""; position: absolute; inset: -4px; border-radius: 50%;
+            border: 2px solid var(--brand-2); animation: halo 2.8s ease-out infinite;
         }
-        @keyframes halo { from { opacity: 0.9; transform: scale(0.92); } to { opacity: 0; transform: scale(1.25); } }
-        .header h2 { font-size: 17px; font-weight: 700; }
-        .header p { font-size: 12.5px; opacity: 0.9; margin-top: 3px; display: flex; align-items: center; gap: 6px; }
-        .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); animation: beacon 2s infinite; }
-        @keyframes beacon { 70% { box-shadow: 0 0 0 7px rgba(74, 222, 128, 0); } 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); } }
+        @keyframes halo { from { opacity: 0.8; transform: scale(0.92); } to { opacity: 0; transform: scale(1.3); } }
+        .title { text-align: center; min-width: 0; }
+        .header h2 { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .header p { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+        .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: beacon 2s infinite; }
+        @keyframes beacon { 0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); } 70%, 100% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); } }
 
-        /* tabs: a segmented control with a sliding pill */
+        /* tabs: a pill track with a glowing blue pill that slides */
         .tabs {
             position: relative; display: grid; grid-template-columns: 1fr 1fr;
-            margin: 14px 16px 4px; padding: 4px; border-radius: 14px; background: var(--track);
+            margin: 12px 18px 4px; padding: 5px; border-radius: 999px; background: var(--track); border: 1px solid var(--line);
         }
         .tab {
             position: relative; z-index: 1; padding: 9px; text-align: center; cursor: pointer;
-            font-size: 14px; color: var(--muted); border-radius: 10px; user-select: none;
-            transition: color 0.25s;
+            font-size: 13.5px; color: var(--muted); border-radius: 999px; user-select: none; transition: color 0.3s;
         }
-        .tab.active { color: var(--ink); font-weight: 600; }
+        .tab.active { color: #fff; font-weight: 600; }
         .tab:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
         .tab-pill {
-            position: absolute; top: 4px; left: 4px; width: calc(50% - 4px); height: calc(100% - 8px);
-            border-radius: 10px; background: var(--card-solid); box-shadow: 0 2px 8px rgba(20, 34, 53, 0.12);
-            transition: transform 0.4s var(--ease-spring);
+            position: absolute; top: 5px; left: 5px; width: calc(50% - 5px); height: calc(100% - 10px); border-radius: 999px;
+            background: linear-gradient(135deg, var(--brand), var(--brand-2) 60%, #60a5fa);
+            box-shadow: 0 6px 20px -6px var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+            transition: transform 0.45s var(--ease-spring);
         }
         .tabs.on-voice .tab-pill { transform: translateX(100%); }
 
@@ -128,181 +141,228 @@
         /* connection status pill */
         .status {
             align-self: center; display: inline-flex; align-items: center; gap: 6px; margin: 8px auto 0;
-            font-size: 12px; color: var(--muted); padding: 4px 10px; border-radius: 999px; background: var(--track);
+            font-size: 11.5px; color: var(--muted); padding: 4px 10px; border-radius: 999px; background: var(--track);
             transition: color 0.3s, background 0.3s;
         }
         .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-        .status.connected { color: var(--ok); background: rgba(22, 163, 74, 0.1); }
-        .status.connected::before { animation: beacon-ok 2s infinite; }
+        .status.connected { color: var(--ok); background: rgba(34, 197, 94, 0.1); }
+        .status.connected::before { animation: beacon 2s infinite; }
         .status.disconnected { color: var(--rec); background: rgba(239, 68, 68, 0.1); }
         .status.disconnected::before { animation: blink 1s ease-in-out infinite; }
-        @keyframes beacon-ok { 70% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0); } 0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6); } }
         @keyframes blink { 50% { opacity: 0.3; } }
 
-        /* text chat */
+        /* text chat: labelled bubbles, a glowing dot for the assistant */
         .messages {
-            height: min(380px, 52vh); overflow-y: auto; padding: 16px; scroll-behavior: smooth;
-            display: flex; flex-direction: column; gap: 10px;
+            height: min(400px, 54vh); overflow-y: auto; padding: 10px 18px 16px; scroll-behavior: smooth;
+            display: flex; flex-direction: column; gap: 6px;
         }
         .message {
-            max-width: 82%; padding: 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.5;
-            animation: msg-in 0.4s var(--ease-spring) both; overflow-wrap: anywhere;
+            position: relative; max-width: 78%; margin-top: 20px; padding: 11px 14px; border-radius: 18px;
+            font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; animation: msg-in 0.4s var(--ease-spring) both;
+        }
+        .message::before {   /* who is talking, above the bubble */
+            content: attr(data-who); position: absolute; top: -18px; font-size: 11px; color: var(--muted); white-space: nowrap;
         }
         .user {
-            align-self: flex-end; color: #fff; border-bottom-right-radius: 5px; transform-origin: bottom right;
-            background: linear-gradient(135deg, var(--brand), var(--brand-2));
+            align-self: flex-end; margin-right: 4px; color: var(--ink); background: var(--bubble-user);
+            border: 1px solid var(--line); border-top-right-radius: 6px; transform-origin: top right;
         }
-        .agent { align-self: flex-start; background: var(--bubble); color: var(--ink); border-bottom-left-radius: 5px; transform-origin: bottom left; }
-        @keyframes msg-in { from { opacity: 0; transform: translateY(10px) scale(0.92); } }
+        .user::before { right: 4px; }
+        .agent, .typing {
+            align-self: flex-start; margin-left: 24px; color: var(--ink); background: var(--bubble);
+            border: 1px solid var(--bubble-edge); border-top-left-radius: 6px; transform-origin: top left;
+            box-shadow: inset 0 0 24px rgba(59, 130, 246, 0.07), 0 8px 24px -16px var(--glow);
+        }
+        .agent::before { left: 4px; }
+        .agent::after, .typing::after {   /* the assistant's glowing dot */
+            content: ""; position: absolute; left: -24px; top: 6px; width: 13px; height: 13px; border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #bfdbfe, var(--brand-2) 55%, #1e40af);
+            box-shadow: 0 0 12px var(--brand-2);
+        }
+        @keyframes msg-in { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
         .intent-tag {
-            display: inline-block; margin: 6px 0 0 6px; font-size: 10px; letter-spacing: 0.6px; font-weight: 600;
-            padding: 2px 7px; border-radius: 999px; color: var(--brand-2); background: rgba(46, 117, 182, 0.12);
+            display: inline-block; margin: 6px 0 0 6px; font-size: 9.5px; letter-spacing: 0.7px; font-weight: 600;
+            padding: 2px 7px; border-radius: 999px; color: var(--tag); background: rgba(59, 130, 246, 0.16);
         }
-        .typing {
-            align-self: flex-start; display: flex; gap: 5px; padding: 13px 15px; border-radius: 16px;
-            border-bottom-left-radius: 5px; background: var(--bubble); animation: msg-in 0.3s var(--ease-out) both;
-        }
-        .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: hop 1.1s infinite ease-in-out; }
+        .typing { display: flex; gap: 5px; padding: 14px 16px; margin-top: 12px; position: relative; animation: msg-in 0.3s var(--ease-out) both; }
+        .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--brand-2); animation: hop 1.1s infinite ease-in-out; }
         .typing span:nth-child(2) { animation-delay: 0.15s; }
         .typing span:nth-child(3) { animation-delay: 0.3s; }
-        @keyframes hop { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
+        @keyframes hop { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-5px); opacity: 1; } }
 
         .chips {
-            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px 16px 12px;
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px 18px 10px;
             transition: opacity 0.3s, max-height 0.35s var(--ease-out), padding 0.35s; max-height: 120px;
         }
         .chips.gone { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; pointer-events: none; overflow: hidden; }
         .chips.disabled .chip { opacity: 0.5; pointer-events: none; }
         .chip {
-            flex: none; font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
-            color: var(--ink); background: var(--card-solid); border: 1px solid var(--line);
-            transition: transform 0.2s var(--ease-spring), border-color 0.2s, box-shadow 0.2s;
+            flex: none; font: inherit; font-size: 12.5px; padding: 8px 13px; border-radius: 14px; cursor: pointer;
+            color: var(--ink); background: var(--field); border: 1px solid var(--line);
+            transition: transform 0.2s var(--ease-spring), border-color 0.2s, box-shadow 0.2s, background 0.2s;
             animation: msg-in 0.45s var(--ease-spring) both;
         }
         .chip:nth-child(2) { animation-delay: 0.06s; }
         .chip:nth-child(3) { animation-delay: 0.12s; }
         .chip:nth-child(4) { animation-delay: 0.18s; }
-        .chip:hover { transform: translateY(-2px); border-color: var(--brand-2); background: var(--bubble); box-shadow: 0 6px 16px -6px rgba(46, 117, 182, 0.55); }
+        .chip:hover { transform: translateY(-2px); border-color: var(--brand-2); box-shadow: 0 6px 18px -6px var(--glow); }
         .chip:active { transform: scale(0.95); }
 
-        .input-area { padding: 12px 16px 16px; border-top: 1px solid var(--track); display: flex; gap: 8px; }
-        #input {
-            flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px;
-            font: inherit; font-size: 14px; color: var(--ink); background: var(--card-solid); outline: none;
+        /* the message box: one rounded field with the send button inside */
+        .input-area {
+            display: flex; align-items: center; gap: 6px; margin: 4px 16px 16px; padding: 5px 5px 5px 16px;
+            border-radius: 999px; background: var(--field); border: 1px solid var(--line);
             transition: border-color 0.2s, box-shadow 0.2s;
         }
-        #input:focus { border-color: var(--brand-2); box-shadow: 0 0 0 4px rgba(46, 117, 182, 0.15); }
+        .input-area:focus-within { border-color: var(--brand-2); box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15), 0 0 24px -6px var(--glow); }
+        #input { flex: 1; min-width: 0; padding: 8px 0; border: none; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink); outline: none; }
+        #input::placeholder { color: var(--muted); }
         #input:disabled { opacity: 0.6; }
         .send-btn {
-            position: relative; overflow: hidden; flex: none; width: 46px; border: none; border-radius: 12px;
+            position: relative; overflow: hidden; flex: none; width: 40px; height: 40px; border: none; border-radius: 50%;
             color: #fff; cursor: pointer; display: grid; place-items: center;
-            background: linear-gradient(135deg, var(--brand), var(--brand-2));
+            background: radial-gradient(circle at 35% 30%, #93c5fd, var(--brand-2) 45%, var(--brand));
+            box-shadow: 0 0 18px -2px var(--glow);
             transition: transform 0.2s var(--ease-spring), filter 0.2s, opacity 0.2s;
         }
-        .send-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+        .send-btn:hover:not(:disabled) { transform: scale(1.08); filter: brightness(1.1); }
         .send-btn:active:not(:disabled) { transform: scale(0.92); }
-        .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .send-btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
         .send-btn:not(:disabled) svg { animation: nudge 0.4s var(--ease-spring); }
         @keyframes nudge { from { transform: translate(-4px, 4px); opacity: 0; } }
 
-        /* voice */
-        .voice-panel { padding: 8px 20px 20px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-        .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
-        .orb { position: relative; width: 210px; height: 210px; display: grid; place-items: center; --level: 0; }
-        .orb-ring {
-            position: absolute; inset: 56px; border-radius: 50%; background: var(--ring, var(--brand-2));
-            opacity: 0; transition: transform 0.09s linear, opacity 0.3s, background 0.4s;
+        /* voice: a glowing orb with orbiting light, an aurora, and the mic between waveforms */
+        .voice-panel { padding: 4px 18px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .stage { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; --level: 0; }
+        .orb {
+            position: relative; width: 230px; height: 230px; display: grid; place-items: center;
+            transform: scale(calc(1 + var(--level) * 0.14)); transition: transform 0.09s linear, filter 0.5s, opacity 0.5s;
         }
-        .orb-spin {
-            position: absolute; inset: 44px; border-radius: 50%; opacity: 0; transition: opacity 0.3s;
-            background: conic-gradient(from 0deg, transparent 0 55%, var(--accent), var(--brand-2) 95%, transparent);
-            -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
-            mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+        .orb > * { position: absolute; border-radius: 50%; }
+        .orb-glow {
+            inset: 0; background: radial-gradient(circle, var(--glow), transparent 62%); filter: blur(10px);
+            animation: glow 4s ease-in-out infinite;
         }
-        .mic-btn {
-            position: relative; z-index: 2; overflow: hidden; width: 98px; height: 98px; border-radius: 50%;
-            border: none; cursor: pointer; color: #fff; display: grid; place-items: center;
-            transition: transform 0.25s var(--ease-spring), background 0.4s, box-shadow 0.4s, filter 0.3s;
+        .orb-core {
+            z-index: 1; width: 96px; height: 96px;
+            background: radial-gradient(circle at 34% 28%, #e0ecff 0, #7db2ff 16%, #2f6cf5 42%, #1a3b9c 72%, #0a1550 100%);
+            box-shadow: 0 0 46px rgba(59, 130, 246, 0.75), inset -10px -12px 26px rgba(4, 10, 40, 0.6), inset 6px 6px 18px rgba(255, 255, 255, 0.28);
+            transition: box-shadow 0.4s;
         }
-        .mic-btn svg { pointer-events: none; transition: transform 0.3s var(--ease-spring); }
-        .mic-btn.idle { background: linear-gradient(135deg, var(--brand), var(--brand-2)); box-shadow: 0 12px 30px -10px rgba(46, 117, 182, 0.8); }
-        .mic-btn.idle:hover { transform: scale(1.06); }
-        .mic-btn.idle:active, .mic-btn.recording:active { transform: scale(0.94); }
-        .mic-btn.recording { background: linear-gradient(135deg, var(--rec), var(--rec-2)); box-shadow: 0 12px 34px -8px rgba(239, 68, 68, 0.75); }
-        .mic-btn.disabled { background: #94a3b8; cursor: not-allowed; }
-        .mic-btn:focus-visible { outline: 3px solid var(--brand-2); outline-offset: 4px; }
+        .orbit { width: 200px; height: 200px; transform: rotate(var(--tilt)) scaleY(0.34); }
+        .orbit.a { --tilt: -26deg; z-index: 0; }
+        .orbit.b { --tilt: 30deg; width: 176px; height: 176px; z-index: 2; }
+        .orbit i {
+            position: absolute; inset: 0; border-radius: 50%;
+            background: conic-gradient(from 0deg, transparent 0 35%, rgba(147, 197, 253, 0.15) 55%, #c7dcff 92%, transparent 100%);
+            -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+            filter: drop-shadow(0 0 6px #3b82f6); animation: spin 6s linear infinite;
+        }
+        .orbit.b i { animation-duration: 8s; animation-direction: reverse; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes glow { 50% { transform: scale(1.08); opacity: 0.8; } }
+
+        .aurora {
+            width: 115%; height: 70px; margin-top: -78px; border-radius: 50%; pointer-events: none; opacity: var(--aurora);
+            background: linear-gradient(90deg, transparent, #06b6d4 14%, #3b82f6 34%, #8b5cf6 52%, #ec4899 70%, #22c55e 86%, transparent);
+            filter: blur(26px); animation: aurora 7s ease-in-out infinite alternate; transition: opacity 0.6s;
+        }
+        @keyframes aurora { from { transform: translateX(-7%) scaleY(0.75); } to { transform: translateX(7%) scaleY(1.15); } }
 
         /* the orb's moods */
-        .stage[data-state="idle"] .r1 { animation: breathe 3.2s ease-out infinite; }
-        .stage[data-state="idle"] .r2 { animation: breathe 3.2s ease-out 1.6s infinite; }
-        .stage[data-state="listening"] .orb-ring { --ring: var(--rec); }
-        .stage[data-state="listening"] .r1 { opacity: 0.22; transform: scale(calc(1.05 + var(--level) * 0.45)); }
-        .stage[data-state="listening"] .r2 { opacity: 0.14; transform: scale(calc(1.1 + var(--level) * 0.7)); }
-        .stage[data-state="listening"] .r3 { opacity: 0.08; transform: scale(calc(1.15 + var(--level) * 0.95)); }
-        .stage[data-state="thinking"] .orb-spin { opacity: 1; animation: spin 1s linear infinite; }
-        .stage[data-state="thinking"] .mic-btn.disabled { background: linear-gradient(135deg, var(--brand), var(--brand-2)); filter: saturate(0.75); }
-        .stage[data-state="thinking"] .mic-btn svg { animation: think 1.4s ease-in-out infinite; }
-        .stage[data-state="speaking"] .orb-ring { --ring: var(--accent); }
-        .stage[data-state="speaking"] .r1 { animation: ripple 1.8s ease-out infinite; }
-        .stage[data-state="speaking"] .r2 { animation: ripple 1.8s ease-out 0.6s infinite; }
-        .stage[data-state="speaking"] .r3 { animation: ripple 1.8s ease-out 1.2s infinite; }
-        .stage[data-state="speaking"] .mic-btn.idle { background: linear-gradient(135deg, #0f766e, var(--accent)); box-shadow: 0 12px 34px -8px rgba(20, 184, 166, 0.75); }
-        .stage[data-state="offline"] .orb { filter: grayscale(1); opacity: 0.7; }
-        @keyframes breathe { 0% { opacity: 0.22; transform: scale(1); } 100% { opacity: 0; transform: scale(1.7); } }
-        @keyframes ripple { 0% { opacity: 0.35; transform: scale(1); } 100% { opacity: 0; transform: scale(2.05); } }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes think { 50% { transform: scale(0.86); opacity: 0.7; } }
+        .stage[data-state="listening"] .orbit i { animation-duration: 2.4s; }
+        .stage[data-state="listening"] .aurora { opacity: calc(var(--aurora) + 0.15); }
+        .stage[data-state="thinking"] .orbit i { animation-duration: 1.1s; }
+        .stage[data-state="thinking"] .orb-core { animation: think 1.4s ease-in-out infinite; }
+        .stage[data-state="speaking"] .orb-core { animation: speak 0.55s ease-in-out infinite alternate; }
+        .stage[data-state="speaking"] .orbit i { animation-duration: 3s; }
+        .stage[data-state="speaking"] .aurora { opacity: calc(var(--aurora) + 0.3); animation-duration: 3s; }
+        .stage[data-state="offline"] .orb { filter: grayscale(1); opacity: 0.55; }
+        .stage[data-state="offline"] .aurora { opacity: 0.08; }
+        @keyframes think { 50% { transform: scale(0.9); filter: brightness(0.8); } }
+        @keyframes speak { to { transform: scale(1.07); box-shadow: 0 0 70px rgba(59, 130, 246, 0.95), inset -10px -12px 26px rgba(4, 10, 40, 0.5), inset 6px 6px 18px rgba(255, 255, 255, 0.35); } }
 
-        /* waveform under the orb: the caller's real mic level, or the agent talking */
-        .wave { display: flex; align-items: center; justify-content: center; gap: 3px; height: 34px; width: 100%; }
-        .wave i {
-            display: block; width: 4px; height: 100%; border-radius: 4px; background: var(--brand-2);
-            transform: scaleY(0.12); transform-origin: center; opacity: 0.55; transition: transform 0.08s linear, background 0.4s, opacity 0.3s;
-        }
-        .stage[data-state="listening"] .wave i { background: var(--rec); opacity: 0.9; }
-        .stage[data-state="speaking"] .wave i { background: var(--accent); opacity: 0.9; animation: talk 0.9s ease-in-out infinite; animation-delay: var(--d); }
-        .stage[data-state="thinking"] .wave i { animation: scan 1.4s ease-in-out infinite; animation-delay: var(--s); }
-        .stage[data-state="offline"] .wave i { background: var(--muted); opacity: 0.3; }
-        @keyframes talk { 0%, 100% { transform: scaleY(0.15); } 50% { transform: scaleY(var(--h)); } }
-        @keyframes scan { 0%, 100% { transform: scaleY(0.12); opacity: 0.4; } 50% { transform: scaleY(0.45); opacity: 1; } }
-
-        .voice-status { font-size: 14px; font-weight: 500; color: var(--ink); text-align: center; min-height: 20px; }
+        .voice-status { font-size: 12.5px; color: var(--muted); text-align: center; min-height: 18px; }
         .swap { animation: swap 0.35s var(--ease-out); }
         @keyframes swap { from { opacity: 0; transform: translateY(5px); filter: blur(2px); } }
-        .hint { font-size: 11.5px; color: var(--muted); }
-        .hint kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--card-solid); }
+        .quote {
+            font-size: 16px; font-weight: 600; line-height: 1.45; text-align: center; color: var(--ink);
+            max-width: 320px; min-height: 24px;
+        }
+        .quote:not(:empty)::before { content: "\201C"; }
+        .quote:not(:empty)::after { content: "\201D"; }
+        .quote.placeholder { font-weight: 500; }
+        .placeholder { color: var(--muted); font-style: italic; }
 
-        .hands-free { font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; cursor: pointer; user-select: none; }
+        /* waveform on both sides of the mic: the caller's real mic level, or the agent talking */
+        .wave { display: flex; align-items: center; justify-content: center; gap: 3px; height: 76px; width: 100%; }
+        .wave i {
+            display: block; flex: none; width: 3px; height: 38px; border-radius: 3px;
+            background: linear-gradient(180deg, #93c5fd, var(--brand-2));
+            transform: scaleY(0.14); opacity: 0.6; transition: transform 0.08s linear, opacity 0.3s;
+        }
+        .stage[data-state="listening"] .wave i { opacity: 1; background: linear-gradient(180deg, #a5f3fc, var(--accent)); }
+        .stage[data-state="speaking"] .wave i { opacity: 0.95; animation: talk 0.9s ease-in-out infinite; animation-delay: var(--d); }
+        .stage[data-state="thinking"] .wave i { animation: scan 1.4s ease-in-out infinite; animation-delay: var(--s); }
+        .stage[data-state="offline"] .wave i { opacity: 0.25; filter: grayscale(1); }
+        @keyframes talk { 0%, 100% { transform: scaleY(0.15); } 50% { transform: scaleY(var(--h)); } }
+        @keyframes scan { 0%, 100% { transform: scaleY(0.14); opacity: 0.4; } 50% { transform: scaleY(0.5); opacity: 1; } }
+
+        .mic-btn {
+            position: relative; z-index: 2; overflow: hidden; flex: none; width: 68px; height: 68px; margin: 0 12px;
+            border-radius: 50%; border: none; cursor: pointer; color: #fff; display: grid; place-items: center;
+            transition: transform 0.25s var(--ease-spring), background 0.4s, box-shadow 0.25s, filter 0.3s;
+        }
+        .mic-btn svg { pointer-events: none; }
+        .mic-btn.idle {
+            background: radial-gradient(circle at 35% 30%, #93c5fd, var(--brand-2) 45%, var(--brand));
+            box-shadow: 0 0 0 6px rgba(59, 130, 246, 0.14), 0 0 30px var(--glow);
+        }
+        .mic-btn.idle:hover { transform: scale(1.07); }
+        .mic-btn.idle:active, .mic-btn.recording:active { transform: scale(0.93); }
+        .mic-btn.recording {
+            background: radial-gradient(circle at 35% 30%, #fca5a5, var(--rec) 50%, #b91c1c);
+            box-shadow: 0 0 0 calc(5px + var(--level) * 8px) rgba(239, 68, 68, 0.18), 0 0 30px rgba(239, 68, 68, 0.6);
+        }
+        .mic-btn.disabled { background: var(--mic-off); cursor: not-allowed; }
+        .stage[data-state="thinking"] .mic-btn.disabled { background: radial-gradient(circle at 35% 30%, #93c5fd, var(--brand-2) 45%, var(--brand)); filter: saturate(0.6) brightness(0.85); }
+        .stage[data-state="speaking"] .mic-btn.idle { background: radial-gradient(circle at 35% 30%, #a5f3fc, #06b6d4 50%, #0e7490); box-shadow: 0 0 0 6px rgba(34, 211, 238, 0.15), 0 0 30px rgba(34, 211, 238, 0.6); }
+        .mic-btn:focus-visible { outline: 3px solid var(--brand-2); outline-offset: 4px; }
+
+        .hint { font-size: 11px; color: var(--muted); }
+        .hint kbd { font: inherit; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--field); }
+
+        .hands-free { font-size: 12.5px; color: var(--muted); display: flex; gap: 10px; align-items: center; cursor: pointer; user-select: none; }
         #hands-free {
             appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 38px; height: 22px;
-            border-radius: 999px; background: var(--track); border: 1px solid var(--line); cursor: pointer;
-            transition: background 0.3s;
+            border-radius: 999px; background: var(--track); border: 1px solid var(--line); cursor: pointer; transition: background 0.3s;
         }
         #hands-free::after {
             content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
             background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.35s var(--ease-spring);
         }
-        #hands-free:checked { background: var(--accent); }
+        #hands-free:checked { background: var(--brand-2); box-shadow: 0 0 14px -2px var(--glow); }
         #hands-free:checked::after { transform: translateX(16px); }
         #hands-free:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
 
-        .cards { display: grid; gap: 8px; width: 100%; }
-        .card { border-radius: 14px; padding: 10px 14px; background: var(--bubble); border: 1px solid var(--line); }
-        .card.reply-card { background: rgba(20, 184, 166, 0.09); }
-        .card-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
-        .voice-transcript, .voice-reply { font-size: 14px; line-height: 1.45; color: var(--ink); min-height: 20px; }
-        .placeholder { color: var(--muted); font-style: italic; }
+        .card {
+            width: 100%; border-radius: 18px; padding: 11px 14px; background: var(--bubble); border: 1px solid var(--bubble-edge);
+            box-shadow: inset 0 0 24px rgba(59, 130, 246, 0.07);
+        }
+        .card-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase; color: var(--brand-2); margin-bottom: 3px; }
+        .voice-reply { font-size: 13.5px; line-height: 1.5; color: var(--ink); min-height: 20px; }
 
         .voice-log { width: 100%; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; scroll-behavior: smooth; }
-        .voice-log-item { padding: 5px 9px; border-radius: 9px; color: var(--muted); animation: msg-in 0.35s var(--ease-out) both; }
-        .voice-log-item.you { align-self: flex-end; background: rgba(46, 117, 182, 0.12); color: var(--ink); }
-        .voice-log-item.agent-line { align-self: flex-start; background: rgba(20, 184, 166, 0.12); color: var(--ink); }
+        .voice-log-item { padding: 5px 10px; border-radius: 10px; color: var(--muted); animation: msg-in 0.35s var(--ease-out) both; }
+        .voice-log-item.you { align-self: flex-end; background: var(--bubble-user); color: var(--ink); }
+        .voice-log-item.agent-line { align-self: flex-start; background: rgba(59, 130, 246, 0.12); color: var(--ink); }
         .voice-log-item.sys { align-self: center; font-size: 11px; padding: 2px 8px; }
 
         /* click ripple */
         .ripple {
             position: absolute; border-radius: 50%; pointer-events: none; transform: scale(0);
-            background: rgba(255, 255, 255, 0.45); animation: ripple-out 0.6s ease-out forwards;
+            background: rgba(255, 255, 255, 0.4); animation: ripple-out 0.6s ease-out forwards;
         }
         @keyframes ripple-out { to { transform: scale(1); opacity: 0; } }
 
@@ -316,10 +376,11 @@
 <div class="container">
     <div class="header">
         <div class="avatar" id="avatar" aria-hidden="true">AI</div>
-        <div>
+        <div class="title">
             <h2 id="business-name">AI Assistant</h2>
-            <p><span class="live-dot"></span> AI receptionist · available 24/7</p>
+            <p><span class="live-dot"></span> AI receptionist · online 24/7</p>
         </div>
+        <div aria-hidden="true"></div>
     </div>
 
     <div class="tabs" role="tablist">
@@ -339,9 +400,9 @@
             <button class="chip" data-q="Where are you located?">📍 Location</button>
         </div>
         <div class="input-area">
-            <input id="input" type="text" placeholder="Ask me anything..." autocomplete="off" disabled />
+            <input id="input" type="text" placeholder="Type your message here..." autocomplete="off" disabled />
             <button id="send-btn" class="send-btn" onclick="sendMessage()" aria-label="Send" disabled>
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
             </button>
         </div>
     </div>
@@ -351,25 +412,24 @@
         <div class="voice-panel">
             <div id="status-voice" class="status disconnected">Connecting...</div>
             <div class="stage" id="stage" data-state="offline">
-                <div class="orb">
-                    <span class="orb-ring r1"></span><span class="orb-ring r2"></span><span class="orb-ring r3"></span>
-                    <span class="orb-spin"></span>
+                <div class="orb" aria-hidden="true">
+                    <span class="orb-glow"></span>
+                    <span class="orbit a"><i></i></span>
+                    <span class="orb-core"></span>
+                    <span class="orbit b"><i></i></span>
+                </div>
+                <div class="aurora" aria-hidden="true"></div>
+                <div class="voice-status" id="voice-status" aria-live="polite">Press mic to speak</div>
+                <div class="quote placeholder" id="voice-transcript">Your speech will appear here...</div>
+                <div class="wave" id="wave">
                     <button id="mic-btn" class="mic-btn disabled" onclick="toggleRecording()" aria-label="Talk to the assistant"></button>
                 </div>
-                <div class="wave" id="wave" aria-hidden="true"></div>
-                <div class="voice-status" id="voice-status" aria-live="polite">Press mic to speak</div>
                 <div class="hint">Tip: press <kbd>Space</kbd> to talk</div>
             </div>
             <label class="hands-free"><input type="checkbox" id="hands-free"> Hands-free: just talk, no need to press stop</label>
-            <div class="cards">
-                <div class="card">
-                    <div class="card-label">You</div>
-                    <div class="voice-transcript placeholder" id="voice-transcript">Your speech will appear here...</div>
-                </div>
-                <div class="card reply-card">
-                    <div class="card-label">Assistant</div>
-                    <div class="voice-reply placeholder" id="voice-reply">Agent reply will appear here...</div>
-                </div>
+            <div class="card">
+                <div class="card-label" id="reply-label">Assistant</div>
+                <div class="voice-reply placeholder" id="voice-reply">Agent reply will appear here...</div>
             </div>
             <div class="voice-log" id="voice-log"></div>
         </div>
@@ -378,6 +438,7 @@
 
 <script>
     const sessionId = crypto.randomUUID();
+    let agentName = "Assistant";   // replaced by the business name once it loads
     // the business name comes from the server's config, so this page works for any business
     const business = fetch("/business")
         .then((r) => (r.ok ? r.json() : Promise.reject()))
@@ -386,6 +447,8 @@
         if (!b.name) return;
         document.title = `${b.name} -- AI Assistant`;
         document.getElementById("business-name").textContent = b.name;
+        agentName = b.name;
+        document.getElementById("reply-label").textContent = b.name;
         const initials = b.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
         if (initials) document.getElementById("avatar").textContent = initials;
     });
@@ -492,6 +555,7 @@
     function addMessage(role, text, intent = "") {
         const div = document.createElement("div");
         div.className = `message ${role}`;
+        div.dataset.who = role === "user" ? "You" : agentName;   // shown above the bubble (CSS), not inside it
         div.textContent = text;
         if (intent && role === "agent") {
             const tag = document.createElement("div");
@@ -821,7 +885,9 @@
     // Only reads the state above (mic button class, connection, playing audio), so it can't change it.
     const stageEl = document.getElementById("stage");
     const waveEl = document.getElementById("wave");
-    const WAVE_BARS = 25;
+    const WAVE_BARS = 24;
+    const HALF = WAVE_BARS / 2;
+    const micBtnEl = document.getElementById("mic-btn");
     const bars = [];
     for (let i = 0; i < WAVE_BARS; i++) {
         const bar = document.createElement("i");
@@ -829,7 +895,7 @@
         bar.style.setProperty("--h", (0.35 + 0.65 * (1 - fromCentre) * (0.6 + 0.4 * Math.random())).toFixed(2));
         bar.style.setProperty("--d", `${(-Math.random() * 0.9).toFixed(2)}s`);
         bar.style.setProperty("--s", `${(i * 0.05).toFixed(2)}s`);
-        waveEl.appendChild(bar);
+        if (i < HALF) waveEl.insertBefore(bar, micBtnEl); else waveEl.appendChild(bar);
         bars.push(bar);
     }
 
@@ -889,12 +955,12 @@
                 if (meter !== m) return;
                 analyser.getByteFrequencyData(data);
                 let sum = 0;
-                for (let k = 1; k <= centre + 1; k++) sum += data[k];
-                const level = Math.min(1, sum / ((centre + 1) * 255) * 1.6);
-                stageEl.querySelector(".orb").style.setProperty("--level", level.toFixed(3));
+                for (let k = 1; k <= HALF; k++) sum += data[k];
+                const level = Math.min(1, sum / (HALF * 255) * 1.6);
+                stageEl.style.setProperty("--level", level.toFixed(3));
                 if (stageEl.dataset.state === "listening") {
-                    bars.forEach((bar, i) => {   // low frequencies in the middle, mirrored outwards
-                        const v = data[Math.abs(i - centre) + 1] / 255;
+                    bars.forEach((bar, i) => {   // low frequencies next to the mic, higher ones outwards
+                        const v = data[Math.floor(Math.abs(i - centre)) + 1] / 255;
                         bar.style.transform = `scaleY(${(0.12 + Math.min(1, v * 1.25) * 0.88).toFixed(3)})`;
                     });
                 }
@@ -909,7 +975,7 @@
         if (!meter) return;
         try { meter.source.disconnect(); } catch (e) { /* already gone */ }
         meter = null;
-        stageEl.querySelector(".orb").style.setProperty("--level", "0");
+        stageEl.style.setProperty("--level", "0");
     }
 
     // Space talks, like the mic button, when the voice tab is open and you're not typing
