@@ -99,6 +99,9 @@
 
         .container {
             width: min(420px, 100%); background: var(--card); border-radius: 34px;
+            display: flex; flex-direction: column; min-height: 520px;
+            height: min(760px, calc(100vh - clamp(16px, 6vh, 64px) - 24px));
+            height: min(760px, calc(100dvh - clamp(16px, 6vh, 64px) - 24px));
             box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06); overflow: hidden; border: 1px solid var(--edge);
             backdrop-filter: blur(24px) saturate(150%); -webkit-backdrop-filter: blur(24px) saturate(150%);
             animation: rise 0.6s var(--ease-out) both;
@@ -158,7 +161,14 @@
         .tabs.on-voice .tab-pill { transform: translateX(100%); }
 
         .panel { display: none; }
-        .panel.active { display: flex; flex-direction: column; animation: panel-in 0.35s var(--ease-out); }
+        .panel.active { display: flex; flex-direction: column; flex: 1; min-height: 0; animation: panel-in 0.35s var(--ease-out); }
+
+        /* thin, tinted scrollbars instead of the system's grey ones */
+        .messages, .voice-panel, .voice-log { scrollbar-width: thin; scrollbar-color: rgba(96, 165, 250, 0.35) transparent; }
+        .messages::-webkit-scrollbar, .voice-panel::-webkit-scrollbar, .voice-log::-webkit-scrollbar { width: 6px; }
+        .messages::-webkit-scrollbar-track, .voice-panel::-webkit-scrollbar-track, .voice-log::-webkit-scrollbar-track { background: transparent; }
+        .messages::-webkit-scrollbar-thumb, .voice-panel::-webkit-scrollbar-thumb, .voice-log::-webkit-scrollbar-thumb { background: rgba(96, 165, 250, 0.35); border-radius: 6px; }
+        .messages::-webkit-scrollbar-button, .voice-panel::-webkit-scrollbar-button, .voice-log::-webkit-scrollbar-button { display: none; }
         @keyframes panel-in { from { opacity: 0; transform: translateY(8px); } }
 
         /* connection status pill */
@@ -176,7 +186,7 @@
 
         /* text chat: labelled bubbles, a glowing dot for the assistant */
         .messages {
-            height: min(400px, 54vh); overflow-y: auto; padding: 10px 18px 16px; scroll-behavior: smooth;
+            flex: 1; min-height: 0; overflow-y: auto; padding: 10px 18px 16px; scroll-behavior: smooth;
             display: flex; flex-direction: column; gap: 6px;
         }
         .message {
@@ -256,7 +266,11 @@
         @keyframes nudge { from { transform: translate(-4px, 4px); opacity: 0; } }
 
         /* voice: a glowing orb with orbiting light, an aurora, and the mic between waveforms */
-        .voice-panel { padding: 4px 18px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .voice-panel {
+            flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth;
+            padding: 4px 18px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+        }
+        .voice-panel > * { flex: none; }
         .stage { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; --level: 0; }
         .orb {
             position: relative; width: 230px; height: 230px; display: grid; place-items: center;
@@ -377,7 +391,7 @@
         .card-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase; color: var(--brand-2); margin-bottom: 3px; }
         .voice-reply { font-size: 13.5px; line-height: 1.5; color: var(--ink); min-height: 20px; }
 
-        .voice-log { width: 100%; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; scroll-behavior: smooth; }
+        .voice-log { width: 100%; max-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; scroll-behavior: smooth; }
         .voice-log-item { padding: 5px 10px; border-radius: 10px; color: var(--muted); animation: msg-in 0.35s var(--ease-out) both; }
         .voice-log-item.you { align-self: flex-end; background: var(--bubble-user); color: var(--ink); }
         .voice-log-item.agent-line { align-self: flex-start; background: rgba(59, 130, 246, 0.12); color: var(--ink); }
