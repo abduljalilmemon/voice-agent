@@ -42,9 +42,10 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   it is synthesised, halving the wait from the end of speech to the reply ([details](#streaming-voice)).
   Optional hands-free mode detects when the caller has finished speaking, and the caller can
   interrupt the agent just by talking over it ([details](#hands-free-conversation)).
-- **Animated, dependency-free UI**: a single HTML file. The voice orb shows whether the agent is
-  listening, thinking or speaking, and the waveform follows the caller's real microphone level.
-  Suggested questions to start, Space to talk, dark mode, and a layout that works on a phone.
+- **Animated, dependency-free UI**: a single HTML file. A glowing orb with orbiting light shows
+  whether the agent is listening, thinking or speaking, and the waveform beside the mic follows the
+  caller's real microphone level. Dark and bright modes (remembered, following the system until
+  chosen), suggested questions to start, Space to talk, and a layout that works on a phone.
 - **Concurrent by design**: blocking LLM / speech calls run off the event loop, so one caller never
   stalls another.
 - **Hardened API**: admin auth, WebSocket origin checks, per-IP rate limiting that works behind a
