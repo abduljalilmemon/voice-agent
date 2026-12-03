@@ -413,6 +413,25 @@
         }
         @keyframes ripple-out { to { transform: scale(1); opacity: 0; } }
 
+        /* short windows (e.g. 768px laptops): a more compact voice tab, so the reply card fits without scrolling */
+        @media (max-height: 820px) {
+            .voice-panel { gap: 8px; }
+            .stage { gap: 6px; }
+            .orb { zoom: 0.76; }
+            .aurora { height: 56px; margin-top: -62px; }
+            .wave { height: 62px; }
+            .wave i { height: 32px; }
+            .mic-btn { width: 60px; height: 60px; }
+            .quote { font-size: 15px; }
+        }
+        @media (max-height: 700px) {
+            .orb { zoom: 0.6; }
+            .aurora { margin-top: -54px; }
+            .hint { display: none; }
+            .header { padding-top: 14px; }
+            .tabs { margin-top: 8px; }
+        }
+
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
         }
