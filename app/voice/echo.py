@@ -13,16 +13,33 @@ MIN_NEW_WORDS = 2          # otherwise: this many words the agent didn't say
 ECHO_SHARE = 0.7           # a transcript this much made of the agent's words is echo
 
 
-# The reply is written ("I\u2019m", "10\u202fAM") but the echo is transcribed ("I'm", "10AM", "ten"):
-# both are reduced to the same words, so the agent's words are recognised however they're spelled.
-NUMBER_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
-                "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12"}
+# The reply is written ("I\u2019m", "10\u202fAM", "30-45") but the echo is transcribed ("I'm", "10AM",
+# "ten", "thirty to forty five"): both are reduced to the same words, so the agent's words are
+# recognised however they're spelled. Spoken numbers up to 99 become digits.
+UNITS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9}
+NUMBER_WORDS = {"zero": 0, **UNITS, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19}
+TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 
 
 def words(text: str) -> list[str]:
     text = re.sub(r"[\u2018\u2019\u02bc`]", "'", text.lower())   # curly apostrophes
     text = re.sub(r"(\d)([a-z])", r"\1 \2", text)                  # "10am" -> "10 am"
-    return [NUMBER_WORDS.get(w, w) for w in re.findall(r"[a-z0-9']+", text)]
+    tokens = re.findall(r"[a-z0-9']+", text)
+    result = []
+    i = 0
+    while i < len(tokens):
+        word = tokens[i]
+        if word in TENS:                                             # "forty five" / "forty-five" -> "45"
+            number = TENS[word]
+            if i + 1 < len(tokens) and tokens[i + 1] in UNITS:
+                number += UNITS[tokens[i + 1]]
+                i += 1
+            result.append(str(number))
+        else:
+            result.append(str(NUMBER_WORDS[word]) if word in NUMBER_WORDS else word)
+        i += 1
+    return result
 
 
 class EchoFilter:

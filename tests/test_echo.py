@@ -54,3 +54,27 @@ def test_echo_matches_however_the_reply_was_written():
 
 def test_spoken_numbers_count_as_the_digits_the_agent_wrote():
     assert EchoFilter("Your cleaning is at 10 AM").new_words("your cleaning is at ten am") == []
+
+
+@pytest.mark.parametrize("written, heard", [
+    ("A cleaning usually takes 30–45 minutes.", "thirty to forty five minutes."),   # seen in a real check
+    ("A cleaning usually takes 30-45 minutes.", "takes thirty to forty-five minutes"),
+    ("Whitening costs 15,000 rupees.", "whitening costs fifteen"),
+    ("We have 2 dentists and 20 staff.", "two dentists and twenty staff"),
+    ("Arrive 15 minutes early.", "arrive fifteen minutes early"),
+])
+def test_numbers_above_twelve_are_echo_too(written, heard):
+    echo = EchoFilter(written)
+    assert not echo.is_interruption(heard)
+    assert echo.is_echo(heard)
+
+
+def test_compound_numbers_are_one_number():
+    # "forty five" is 45, not 40 and 5: the caller saying "forty five" isn't echo of an agent that said "5"
+    assert EchoFilter("Bring 5 forms").new_words("forty five") == ["45"]
+
+
+def test_a_caller_correcting_a_number_still_interrupts():
+    echo = EchoFilter("Your appointment is at 10 AM on the 14th.")
+    assert echo.is_interruption("no, make it the twentieth")
+    assert echo.is_interruption("sorry, I said thirty one")
