@@ -227,3 +227,35 @@ def test_a_recording_of_only_echo_is_not_transcribed_again(monkeypatch):
         return await live.finish(duration_ms=0)
 
     assert asyncio.run(record()) == ""
+
+
+def test_an_interruption_at_the_end_of_a_segment_of_echo_still_interrupts(client, voice):
+    # seen in a real check: the caller's words came after the agent's, in the same segment
+    voice["tts_delay"] = 0.5
+    mixed = [_results("Your cleaning is booked for Friday at 10 AM Saturday instead"),
+             _results("Your cleaning is booked for Friday at 10 AM Saturday instead", is_final=True, speech_final=True)]
+    voice["sockets"] = [ScriptedSocket(final_on_close="first question"), ScriptedSocket(script={1: mixed})]
+    events = []
+    with client.websocket_connect("/ws/voice/v1") as ws:
+        _first_turn(ws, events)
+        ws.send_text(json.dumps({"type": "start", "hands_free": True, "while_agent_speaks": True}))
+        ws.send_bytes(b"echo then the caller")
+        transcript = _read_until(ws, lambda e: e["type"] == "transcript" and e["text"] != "first question", events)
+    assert "barge_in" in [e["type"] for e in events]
+    assert transcript["text"] == "Saturday instead"
+
+
+def test_a_final_result_that_reads_as_echo_keeps_the_words_that_interrupted(client, voice):
+    # the partial interrupted the agent; Deepgram's final version of it came back as only echo:
+    # the turn must not end with nothing to answer ("Could not transcribe audio")
+    voice["tts_delay"] = 0.5
+    results = [_results("Your cleaning is booked sorry"),
+               _results("Your cleaning is booked for Friday", is_final=True, speech_final=True)]
+    voice["sockets"] = [ScriptedSocket(final_on_close="first question"), ScriptedSocket(script={1: results})]
+    events = []
+    with client.websocket_connect("/ws/voice/v1") as ws:
+        _first_turn(ws, events)
+        ws.send_text(json.dumps({"type": "start", "hands_free": True, "while_agent_speaks": True}))
+        ws.send_bytes(b"caller over the agent")
+        ended = _read_until(ws, lambda e: e["type"] == "error" or (e["type"] == "transcript" and e["text"] != "first question"), events)
+    assert ended == {"type": "transcript", "text": "sorry"}

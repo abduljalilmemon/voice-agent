@@ -60,5 +60,23 @@ class EchoFilter:
         new = self.new_words(heard)
         return len(new) >= MIN_NEW_WORDS or any(w in INTERJECTIONS for w in new)
 
+    def callers_part(self, heard: str) -> str:
+        """What the caller said in something heard while the agent spoke, or "" if it was echo.
+
+        Deepgram often puts the agent's voice and the caller talking over it in one segment
+        ("Sure, Ali Khan. Sorry, can we..."). Judged as a whole, the echo drowns a short
+        interruption, so the echo before it is cut off: the result is the segment from the
+        earliest word where the rest is an interruption and not mostly the agent's words.
+        """
+        tokens = heard.split()
+        for i, token in enumerate(tokens):
+            if not self.new_words(token):
+                continue   # the agent's word: the caller hasn't started yet
+            rest = " ".join(tokens[i:])
+            new = self.new_words(rest)
+            if any(w in INTERJECTIONS for w in new) or (len(new) >= MIN_NEW_WORDS and not self.is_echo(rest)):
+                return rest
+        return ""
+
 
 NO_ECHO = EchoFilter("")   # when the agent isn't speaking, everything heard is the caller

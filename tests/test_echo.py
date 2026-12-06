@@ -78,3 +78,36 @@ def test_a_caller_correcting_a_number_still_interrupts():
     echo = EchoFilter("Your appointment is at 10 AM on the 14th.")
     assert echo.is_interruption("no, make it the twentieth")
     assert echo.is_interruption("sorry, I said thirty one")
+
+
+# Seen in real checks: Deepgram put the agent's voice and the caller's interruption in one segment.
+@pytest.mark.parametrize("agent, heard, caller", [
+    ("Sure, Ali Khan. Could you please provide your phone number so we can complete the booking?",
+     "Sure. Ali Khan. Sorry. Can we", "Sorry. Can we"),
+    ("Could you please share your phone number so we can finalize the booking?",
+     "Could you please share your phone number so we can finalize the booking?... Saturday instead?",
+     "Saturday instead?"),
+])
+def test_an_interruption_inside_a_segment_of_echo_is_the_callers(agent, heard, caller):
+    assert EchoFilter(agent).is_echo(heard)              # judged as a whole it looks like echo
+    assert EchoFilter(agent).callers_part(heard) == caller
+
+
+def test_a_misheard_word_in_the_echo_does_not_hide_the_caller_after_it():
+    agent = "Could you please share your phone number so we can finalize the booking?"
+    heard = "Could you please shore your phone number so we can finalize the booking? Saturday instead"
+    assert EchoFilter(agent).callers_part(heard) == "Saturday instead"
+
+
+@pytest.mark.parametrize("heard", [
+    "Your appointment is booked for Friday",
+    "Your appointment I'll call you to confirm",         # one misheard word
+    "booked for Friday um",
+    "",
+])
+def test_echo_has_no_callers_part(heard):
+    assert echo.callers_part(heard) == ""
+
+
+def test_without_echo_the_whole_interruption_is_the_callers():
+    assert echo.callers_part("Sorry, can we make it Saturday instead?") == "Sorry, can we make it Saturday instead?"

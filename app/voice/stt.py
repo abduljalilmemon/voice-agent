@@ -95,6 +95,7 @@ class LiveTranscriber:
         self._agent_speaking = echo is not NO_ECHO
         self._echo_until = math.inf if self._agent_speaking else 0.0   # seconds into the audio
         self._heard_echo = False               # something was dropped as the agent's own voice
+        self._callers_partial = ""             # the caller's words in the segment not yet final
         self._playback_done = asyncio.Event()
         if not self._agent_speaking:
             self._playback_done.set()
@@ -148,12 +149,16 @@ class LiveTranscriber:
                 if text and (message.start or 0.0) < self._echo_until:   # audio from while the agent spoke
                     # Echo is often misheard ("Sure. I'll" for "Sure, Ali"), so a stray new word is
                     # not enough: only speech that would interrupt the agent counts as the caller.
-                    if self._echo.is_echo(text) or not self._echo.is_interruption(text):
+                    callers = self._echo.callers_part(text)
+                    if not callers and not (message.is_final and self._callers_partial):
                         self._heard_echo = True
                         continue  # the agent's own voice through the mic: not the caller
-                    if self._agent_speaking:
+                    if callers and self._agent_speaking:
                         await self._interrupted()
-                    text = self._callers_part(text)
+                    # the final version of a segment can read differently from the partial that
+                    # was taken as the caller: never lose words that already interrupted the agent
+                    text = callers or self._callers_partial
+                    self._callers_partial = "" if message.is_final else text
                 if text:
                     self._speech_started.set()
                 if message.is_final and text:
@@ -166,14 +171,6 @@ class LiveTranscriber:
             logger.warning("Live transcription stream ended: %s", e)
         finally:
             self._finished.set()   # also when the stream dies: never leave finish() waiting
-
-    def _callers_part(self, text: str) -> str:
-        """Echo and the caller talking over it in one segment: keep from the caller's first word."""
-        tokens = text.split()
-        for i, token in enumerate(tokens):
-            if self._echo.new_words(token):
-                return " ".join(tokens[i:])
-        return ""
 
     async def _interrupted(self) -> None:
         self.playback_ended()
