@@ -118,7 +118,8 @@ def _invoke_agent(session_id: str, text: str) -> dict:
             "context": "",
             "session_id": session_id,
             "new_booking_id": None,
-            "booking_issue": None
+            "booking_issue": None,
+            "booking_card": None
         },
         config={"configurable": {"thread_id": session_id}}
     )
@@ -282,7 +283,8 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                 "reply": reply,
                 "intent": intent,
                 "booking_confirmed": booking_id is not None,
-                "booking_id": booking_id
+                "booking_id": booking_id,
+                "booking": result.get("booking_card"),   # shown as a card
             }))
             finish_turn("text", started, timings, session_id)
 
@@ -337,7 +339,8 @@ async def voice_turn(websocket: WebSocket, session_id: str, transcribe, on_reply
         "text": reply,
         "intent": result.get("intent", ""),
         "booking_confirmed": booking_id is not None,
-        "booking_id": booking_id
+        "booking_id": booking_id,
+        "booking": result.get("booking_card"),   # shown as a card
     }))
 
     # step 3 -- text to speech, streamed as it is synthesised: playback starts on the first piece

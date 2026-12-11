@@ -77,6 +77,19 @@ def format_time(t: time) -> str:
 def format_date(d: date) -> str:
     return f"{d.strftime('%A')} {d.day} {d.strftime('%B')}"
 
+def booking_card(booking_id: int, data: dict, status: str = "requested") -> dict:
+    """What the chat shows for a booking: ready-to-read values, so the page only lays them out."""
+    day, at = parse_date(data.get("date")), parse_time(data.get("time"))
+    return {
+        "id": booking_id,
+        "status": status,
+        "name": data.get("name"),
+        "service": data.get("service"),
+        "date": format_date(day) if day else data.get("date"),
+        "time": format_time(at) if at else data.get("time"),
+        "phone": data.get("phone"),
+    }
+
 def opening_hours_text() -> str:
     """e.g. "Monday to Saturday, 9 AM to 7 PM. Closed on Sunday." -- derived, so it can't disagree."""
     hours = BIZ_CONFIG["opening_hours"]

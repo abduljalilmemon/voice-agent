@@ -228,3 +228,24 @@ def test_the_bare_address_opens_the_chat_page(client):
 
 def test_health_check_still_answers_json(client):
     assert client.get("/health").json() == {"status": "healthy"}
+
+
+def test_a_saved_booking_reaches_the_page_as_a_card(client, monkeypatch):
+    from langchain_core.messages import AIMessage
+    card = {"id": 4, "status": "requested", "name": "Sara Khan", "service": None,
+            "date": "Friday 27 November", "time": "10 AM", "phone": "03001234567"}
+    monkeypatch.setattr(main, "run_turn", lambda sid, text: {"messages": [AIMessage(content="Booked!")], "intent": "COLLECT",
+                                                             "new_booking_id": 4, "booking_card": card})
+    with client.websocket_connect("/ws/card-test") as ws:
+        ws.send_text(json.dumps({"message": "03001234567"}))
+        while (event := json.loads(ws.receive_text()))["type"] != "message":
+            pass
+    assert event["booking"] == card and event["booking_id"] == 4
+
+
+def test_replies_without_a_booking_carry_no_card(client):
+    with client.websocket_connect("/ws/card-test-2") as ws:
+        ws.send_text(json.dumps({"message": "hello"}))
+        while (event := json.loads(ws.receive_text()))["type"] != "message":
+            pass
+    assert event["booking"] is None

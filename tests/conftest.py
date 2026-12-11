@@ -87,7 +87,8 @@ def agent(monkeypatch):
     def turn(text, session_id="test-session"):
         return graph.invoke(
             {"messages": [HumanMessage(content=text)], "intent": "", "context": "",
-             "session_id": session_id, "new_booking_id": None, "booking_issue": None},
+             "session_id": session_id, "new_booking_id": None, "booking_issue": None,
+             "booking_card": None},
             config={"configurable": {"thread_id": session_id}},
         )
 

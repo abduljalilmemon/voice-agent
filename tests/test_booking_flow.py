@@ -162,3 +162,13 @@ def test_slot_taken_at_the_moment_of_saving(fake_llms, agent, monkeypatch):
     assert result.get("new_booking_id") is None and emails == []
     assert result["booking_issue"] == "Sorry, someone just booked that time."
     assert "time" not in result["booking_data"] and result["booking_data"]["complete"] is False
+
+
+def test_the_saved_booking_comes_back_as_a_card_on_that_turn_only(fake_llms, saved_bookings, agent):
+    fake_llms(turns=[understood("BOOK", service="cleaning", name="Sara Khan", date=FRIDAY, time="10:00"),
+                     understood("COLLECT", phone="0300 123 4567"), understood("GREETING")],
+              replies=["a", "b", "c"])
+    first, saved, after = agent("book a cleaning Friday 10am, Sara Khan"), agent("0300 123 4567"), agent("thanks")
+    assert first.get("booking_card") is None and after.get("booking_card") is None
+    assert saved["booking_card"] == {"id": 1, "status": "requested", "name": "Sara Khan", "service": "cleaning",
+                                     "date": "Friday 27 November", "time": "10 AM", "phone": PHONE}
