@@ -1,6 +1,7 @@
 """Streaming speech-to-text over the voice WebSocket, with a fake Deepgram live connection."""
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -291,3 +292,37 @@ def test_audio_still_in_flight_after_hands_free_ends_a_turn_is_dropped(client, l
     assert live["batch_calls"] == []            # the late chunk didn't start a turn of its own
     assert kinds.count("status") == 1            # only the next recording's "Transcribing..."
     assert event["text"] == "and a cleaning too"
+
+
+class DyingLiveSocket(FakeLiveSocket):
+    """Deepgram's stream dies after some words (seen in a real check: a 1011 timeout)."""
+
+    def __init__(self, die_after):
+        super().__init__("I'd like to book a cleaning")
+        self.die_after = die_after
+
+    async def __anext__(self):
+        message = await self.queue.get()
+        if message == "die":
+            raise ConnectionError("received 1011 (internal error) Deepgram did not receive audio data")
+        return message
+
+    async def send_media(self, chunk):
+        await super().send_media(chunk)
+        if len(self.received) == self.die_after:
+            await self.queue.put("die")
+
+    async def send_close_stream(self):
+        raise ConnectionError("the stream is closed")
+
+
+def test_a_live_stream_that_dies_mid_turn_ends_the_turn_at_once(client, live, monkeypatch):
+    # it used to wait MAX_UTTERANCE_SECONDS for an end-of-speech signal that could never come
+    monkeypatch.setattr(stt, "MAX_UTTERANCE_SECONDS", 10)
+    live["socket"] = DyingLiveSocket(die_after=2)
+    started = time.perf_counter()
+    events = _hands_free_turn(client, [b"a", b"b"])
+    assert time.perf_counter() - started < 5
+    assert "end_of_speech" in [e["type"] for e in events]
+    assert _transcript(events) == "transcribed after recording"   # the recording, transcribed after
+    assert live["batch_calls"] == [b"ab"]

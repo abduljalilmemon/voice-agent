@@ -170,6 +170,11 @@ class LiveTranscriber:
         except Exception as e:
             logger.warning("Live transcription stream ended: %s", e)
         finally:
+            if not self._closing and self._speech_started.is_set():
+                # the stream died mid-turn (e.g. Deepgram's 1011 timeout): no end-of-speech signal
+                # can come now, so end the turn instead of waiting MAX_UTTERANCE_SECONDS for one;
+                # finish() then transcribes the recording
+                self._speech_ended.set()
             self._finished.set()   # also when the stream dies: never leave finish() waiting
 
     async def _interrupted(self) -> None:
