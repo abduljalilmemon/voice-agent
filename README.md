@@ -4,7 +4,8 @@
 
 A voice and text assistant for service businesses. Callers ask questions and book appointments in
 natural conversation; the agent answers from the business's own knowledge base, collects booking
-details over several turns, saves the booking, and emails the owner.
+details over several turns, saves the booking, and emails the owner. Callers can also move or
+cancel a booking later, by voice or text.
 
 Built with **LangGraph**, **FastAPI** (WebSockets), **ChromaDB**, **Deepgram** speech-to-text and
 pluggable LLM / text-to-speech providers. The included demo business is a dental clinic.
@@ -57,11 +58,15 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   reconnects on its own if the connection drops.
 - **Bookings checked in code**: spoken dates are resolved to real dates, then checked against
   opening hours and existing bookings (no double-booking, even for simultaneous callers).
+- **Change or cancel a booking**: "move it to 3pm" or "cancel booking 12". A booking from another
+  conversation needs its number *and* the phone number it was made with, so a guessed number isn't
+  enough; after three failed lookups the caller is sent to the clinic's phone line. Saved, moved
+  and cancelled bookings appear as a confirmation card in the chat.
 - **Swappable providers** via `.env`: Groq / Anthropic Claude / OpenAI / Gemini for the LLM;
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested and deployable**: 244 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
+- **Tested and deployable**: 275 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
   Docker build in GitHub Actions CI, which then deploys to Hugging Face Spaces
   ([setup](#live-demo-on-hugging-face-spaces)).
 
@@ -77,11 +82,14 @@ flowchart LR
         direction LR
         U[Understand<br/>intent + booking details] --> S[Booking<br/>saver]
         R[Knowledge<br/>retriever] --> S
-        S -- saves when complete --> P[Reply<br/>generator]
+        S -- saves when complete --> X[Booking<br/>manager]
+        X -- moves / cancels --> P[Reply<br/>generator]
     end
     R <--> C[(ChromaDB)]
     S --> DB[(SQLite bookings)]
+    X --> DB
     S --> M[Gmail notification]
+    X --> M
     G <--> MEM[(SQLite conversation memory)]
     P -- reply --> TTS[Edge / ElevenLabs / OpenAI TTS]
     TTS -- mp3 --> B
@@ -89,10 +97,11 @@ flowchart LR
 
 | Node | What it does |
 |---|---|
-| Understand | One structured-output LLM call (validated against a Pydantic schema) that labels the latest message (`GREETING`, `FAQ`, `BOOK`, `COLLECT`, `COMPLAINT`, `ESCALATE`, `CONVERSATION`, `OUT_OF_SCOPE`) and pulls out any booking details in it. It sees the last few messages and what's been collected so far, so short answers like "yes" or "Sara Khan" are read in context. New details are merged into the booking in code (a correction overrides the old value), and completeness (name, date, time, phone) is decided in code, not by the LLM. |
+| Understand | One structured-output LLM call (validated against a Pydantic schema) that labels the latest message (`GREETING`, `FAQ`, `BOOK`, `COLLECT`, `RESCHEDULE`, `CANCEL`, `COMPLAINT`, `ESCALATE`, `CONVERSATION`, `OUT_OF_SCOPE`) and pulls out any booking details in it. It sees the last few messages and what's been collected so far, so short answers like "yes" or "Sara Khan" are read in context. New details are merged into the booking in code (a correction overrides the old value), and completeness (name, date, time, phone) is decided in code, not by the LLM. |
 | Knowledge retriever | Runs at the same time as Understand, so its time is hidden behind the LLM call; the reply only uses the result for questions, bookings and complaints. Embeds the question (all-MiniLM-L6-v2 via ONNX Runtime) and keeps only chunks within a calibrated distance cut-off, so off-topic questions get no misleading context. |
 | Booking rules | Plain code, not the LLM: spoken dates ("this Friday", "the 14th") are resolved with `dateparser`, then checked against opening hours, appointment length and existing bookings; phone and email are validated. A rejected detail is dropped and the reply is told why ("we're closed on Sundays"). |
 | Booking saver | Saves the booking once per conversation, re-checking the slot in the same database transaction so two callers can't take it at once, and emails the owner. |
+| Booking manager | Moves or cancels an existing booking. The booking made in this conversation is the caller's own; any other needs its number and matching phone number (a failed lookup doesn't say which was wrong; three failures end the attempt). A move keeps the day or time that wasn't changed, is checked against the same rules, and can't land on another booking. The owner is emailed either way. |
 | Reply generator | One prompt with the business profile, today's date, voice rules and the real booking state. Markdown is stripped before speech. Off-topic and escalation replies are fixed text, with no LLM call. |
 
 ## Results
@@ -326,7 +335,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 244 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 275 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
@@ -340,7 +349,7 @@ chat in the terminal, check voice keys) are in [`scripts/`](scripts/).
 
 ```
 app/
-  agent/          LangGraph graph, state and nodes (understand, retriever, booking saver, responder)
+  agent/          LangGraph graph, state and nodes (understand, retriever, booking saver and manager, responder)
   knowledge/      knowledge-base ingestion and retrieval (ChromaDB)
   voice/          speech-to-text (Deepgram) and text-to-speech providers
   integrations/   booking storage (SQLite) and email notifications
@@ -364,7 +373,7 @@ These are known gaps, listed here rather than hidden:
   slip into the transcript. A one-word reply ("yes") while the agent is still talking is ignored.
   Hands-free is off by default; headphones avoid echo entirely.
 - **Bookings are checked against opening hours and each other, not a real calendar**: each
-  conversation can make one booking, and it can't be changed in the chat. Rare date phrasings
+  conversation has one booking at a time (cancel it to book another). Rare date phrasings
   ("next week Tuesday") aren't understood; the agent then asks for the date again.
 - **Single-instance storage**: SQLite and the in-memory rate limiters work for one server process.
 - **Groq free tier**: a turn uses about 1,400 tokens over two LLM calls, and each model allows 8,000
