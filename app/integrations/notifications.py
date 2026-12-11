@@ -13,8 +13,8 @@ SMTP_TIMEOUT_SECONDS = 10
 
 load_dotenv()
 
-def send_booking_email(booking_data: dict, business_name: str, owner_email: str) -> bool:
-    """Send booking confirmation email to business owner."""
+def send_booking_email(booking_data: dict, business_name: str, owner_email: str, event: str = "New Booking") -> bool:
+    """Email the business owner about a booking: a new one, or (event) "Booking Changed" / "Booking Cancelled"."""
 
     if not owner_email:
         logger.warning("Booking email skipped: OWNER_EMAIL not set in .env")
@@ -30,6 +30,7 @@ def send_booking_email(booking_data: dict, business_name: str, owner_email: str)
     # build table rows from booking data
     fields_html = ""
     field_labels = {
+        "booking_number": "Booking Number",
         "name": "Customer Name",
         "phone": "Phone Number",
         "email": "Email Address",
@@ -59,10 +60,10 @@ def send_booking_email(booking_data: dict, business_name: str, owner_email: str)
 
         <div style='background:#1F4E79;padding:24px;border-radius:8px 8px 0 0;'>
             <h2 style='color:white;margin:0;font-size:20px;'>
-                New Booking — {safe_business}
+                {html.escape(event)} — {safe_business}
             </h2>
             <p style='color:#BDD7EE;margin:8px 0 0 0;font-size:14px;'>
-                A new appointment was booked via your AI Voice Agent
+                Through your AI Voice Agent
             </p>
         </div>
 
@@ -91,7 +92,7 @@ def send_booking_email(booking_data: dict, business_name: str, owner_email: str)
     """
 
     msg = MIMEMultipart("alternative")
-    subject = f"New Booking: {booking_data.get('name') or 'Unknown'} — {booking_data.get('date') or ''} {booking_data.get('time') or ''}"
+    subject = f"{event}: {booking_data.get('name') or 'Unknown'} — {booking_data.get('date') or ''} {booking_data.get('time') or ''}"
     msg["Subject"] = " ".join(subject.split())  # no CR/LF: prevents email header injection
     msg["From"] = gmail_user
     msg["To"] = owner_email

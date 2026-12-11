@@ -36,8 +36,10 @@ def _overlaps(start: str, other: str) -> bool:
     gap = abs((a.hour * 60 + a.minute) - (b.hour * 60 + b.minute))
     return gap < SLOT.total_seconds() / 60
 
-def _slot_taken(conn: sqlite3.Connection, date_iso: str, time_iso: str) -> bool:
-    rows = conn.execute("SELECT time FROM bookings WHERE date = ? AND status = 'confirmed'", (date_iso,)).fetchall()
+def _slot_taken(conn: sqlite3.Connection, date_iso: str, time_iso: str, ignore_id: int | None = None) -> bool:
+    """ignore_id: the booking being moved, which never blocks its own new time."""
+    rows = conn.execute("SELECT time FROM bookings WHERE date = ? AND status = 'confirmed' AND id IS NOT ?",
+                        (date_iso, ignore_id)).fetchall()
     taken = []
     for (other,) in rows:
         try:
@@ -46,11 +48,11 @@ def _slot_taken(conn: sqlite3.Connection, date_iso: str, time_iso: str) -> bool:
             continue
     return any(taken)
 
-def is_slot_taken(date_iso: str, time_iso: str) -> bool:
+def is_slot_taken(date_iso: str, time_iso: str, ignore_id: int | None = None) -> bool:
     init_bookings_db()
     conn = sqlite3.connect(DB_PATH)
     try:
-        return _slot_taken(conn, date_iso, time_iso)
+        return _slot_taken(conn, date_iso, time_iso, ignore_id)
     finally:
         conn.close()
 
@@ -99,3 +101,49 @@ def get_all_bookings() -> list[dict]:
     rows = conn.execute("SELECT * FROM bookings ORDER BY created_at DESC").fetchall()
     conn.close()
     return [dict(row) for row in rows]
+
+def get_booking(booking_id: int) -> dict | None:
+    """A confirmed booking by its number (None if there's none, or it was cancelled)."""
+    init_bookings_db()
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute("SELECT * FROM bookings WHERE id = ? AND status = 'confirmed'", (booking_id,)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row else None
+
+def cancel_booking(booking_id: int) -> bool:
+    """Cancel a confirmed booking; its slot becomes free. False if there was nothing to cancel."""
+    init_bookings_db()
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        with conn:
+            cursor = conn.execute("UPDATE bookings SET status = 'cancelled' WHERE id = ? AND status = 'confirmed'",
+                                  (booking_id,))
+    finally:
+        conn.close()
+    if cursor.rowcount:
+        logger.info("Cancelled booking #%s", booking_id)
+    return cursor.rowcount == 1
+
+def reschedule_booking(booking_id: int, date_iso: str, time_iso: str) -> bool:
+    """Move a confirmed booking, or return False if the new slot is taken (or the booking is gone).
+
+    Like save_booking, the check and the update run in one write-locked transaction.
+    """
+    init_bookings_db()
+    conn = sqlite3.connect(DB_PATH, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if _slot_taken(conn, date_iso, time_iso, ignore_id=booking_id):
+            conn.execute("ROLLBACK")
+            return False
+        cursor = conn.execute("UPDATE bookings SET date = ?, time = ? WHERE id = ? AND status = 'confirmed'",
+                              (date_iso, time_iso, booking_id))
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+    if cursor.rowcount:
+        logger.info("Moved booking #%s to %s %s", booking_id, date_iso, time_iso)
+    return cursor.rowcount == 1

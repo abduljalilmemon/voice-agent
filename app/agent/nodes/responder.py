@@ -43,6 +43,8 @@ INTENT_GUIDANCE = {
     "CONVERSATION": "The customer is asking about this conversation. Answer from the conversation history.",
     "BOOK": "The customer wants an appointment.",
     "COLLECT": "The customer is giving details for their appointment.",
+    "RESCHEDULE": "The customer wants to move an existing appointment.",
+    "CANCEL": "The customer wants to cancel an existing appointment.",
 }
 
 STATIC_RESPONSES = {
@@ -63,6 +65,29 @@ def _readable(field: str, value: str) -> str:
         return format_time(t)
     return value
 
+def _card_summary(card: dict) -> str:
+    return ", ".join(f"{field}: {card[field]}" for field in ("name", "service", "date", "time") if card.get(field))
+
+def _manage_guidance(state: AgentState, problem: str) -> str:
+    """Changing or cancelling an existing booking: what just happened, or what to ask next."""
+    card, manage = state.get("booking_card") or {}, state.get("manage")
+    if card.get("status") == "cancelled":
+        return (f"Booking number {card['id']} ({_card_summary(card)}) has just been cancelled, as they asked. Tell "
+                f"the customer it is now cancelled (not \"already\" cancelled) and offer to help them book another time.")
+    if card.get("status") == "changed":
+        return (f"Booking number {card['id']} has just been moved to {card['date']} at {card['time']}. Confirm the "
+                f"new date and time and say the clinic will call them to confirm.")
+    if not manage:
+        return ""
+    verb = "cancel" if manage["action"] == "cancel" else "change"
+    if manage.get("gave_up"):
+        return problem.strip()
+    if found := manage.get("found"):
+        return (f"Booking number {found['id']} ({_card_summary(found)}) is the one to change. {problem}Ask only "
+                f"for the new date and time they'd like. It is NOT changed yet, so never say it is.")
+    return (f"The customer wants to {verb} a booking. {problem}Ask for their booking number and the phone "
+            f"number the booking was made with. Nothing has been changed yet, so never say it has.")
+
 def booking_guidance(state: AgentState) -> str:
     """Tell the model the real booking state, so it never has to guess whether it's booked."""
     data = state.get("booking_data") or {}
@@ -72,12 +97,15 @@ def booking_guidance(state: AgentState) -> str:
     problem = (f"The customer's last request couldn't be used: {issue} Tell them briefly and kindly, "
                f"then ask for an alternative. " if issue else "")
 
+    if manage_text := _manage_guidance(state, problem):
+        return manage_text
     if state.get("new_booking_id"):
         return (f"The appointment request has just been saved ({summary}). Confirm the details back to "
-                f"the customer and say the clinic will call them to confirm.")
+                f"the customer and say the clinic will call them to confirm. If they want to change or cancel it "
+                f"later, they can ask here.")
     if state.get("booking_id"):
-        return (f"An appointment was already booked in this conversation ({summary}). Changes can't be made "
-                f"here, so for changes ask them to call {PHONE}.")
+        return (f"An appointment was already booked in this conversation ({summary}). If they want to change "
+                f"its date or time, or cancel it, that can be done here.")
 
     if not data and state.get("intent") not in {"BOOK", "COLLECT"}:
         return ""  # no booking in progress

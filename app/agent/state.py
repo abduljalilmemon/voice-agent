@@ -12,4 +12,5 @@ class AgentState(TypedDict):
     booking_id: int | None # set once the booking is saved -- guards against duplicate saves
     new_booking_id: int | None # set only on the turn the booking was saved (reset every turn)
     booking_issue: str | None # why a requested detail was rejected this turn, e.g. closed that day (reset every turn)
-    booking_card: dict | None # the booking to show as a card, on the turn it was saved (reset every turn)
+    booking_card: dict | None # the booking to show as a card, on the turn it was saved, moved or cancelled (reset every turn)
+    manage: dict | None # changing or cancelling an existing booking, while in progress (persists across turns)

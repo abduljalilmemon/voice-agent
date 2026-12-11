@@ -236,6 +236,8 @@
             color: #fff; background: linear-gradient(135deg, var(--brand-2), var(--brand)); box-shadow: 0 0 12px var(--glow);
         }
         .booking-card .bc-icon svg { width: 13px; height: 13px; }
+        .booking-card.cancelled .bc-icon { background: linear-gradient(135deg, #f87171, #dc2626); box-shadow: 0 0 12px rgba(239, 68, 68, 0.45); }
+        .booking-card.cancelled dd { text-decoration: line-through; text-decoration-color: var(--muted); }
         .booking-card .bc-id {
             margin-left: auto; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; padding: 2px 8px; border-radius: 999px;
             color: var(--tag); background: rgba(59, 130, 246, 0.16);
@@ -667,14 +669,15 @@
     }
 
     // a saved booking as a card; built with textContent: the values are what the caller said
-    const BOOKING_TITLES = { requested: "Appointment requested" };
+    const BOOKING_TITLES = { requested: "Appointment requested", changed: "Booking changed", cancelled: "Booking cancelled" };
+    const TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', CROSS = '<path d="M7 7l10 10M17 7L7 17"/>';
     function bookingCard(b) {
         const card = document.createElement("div");
         card.className = `booking-card ${b.status || "requested"}`;
         card.setAttribute("role", "status");
         const head = document.createElement("div");
         head.className = "bc-head";
-        head.innerHTML = '<span class="bc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>';
+        head.innerHTML = `<span class="bc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${b.status === "cancelled" ? CROSS : TICK}</svg></span>`;
         const title = document.createElement("span");
         title.textContent = BOOKING_TITLES[b.status] || BOOKING_TITLES.requested;
         const id = document.createElement("span");
@@ -690,7 +693,9 @@
         }
         const note = document.createElement("div");
         note.className = "bc-note";
-        note.textContent = `We'll call you to confirm. Your booking number is ${b.id}.`;
+        note.textContent = b.status === "cancelled" ? `Booking ${b.id} is cancelled. The time is free for others.`
+            : b.status === "changed" ? `We'll call you to confirm the new time. Booking number ${b.id}.`
+            : `We'll call you to confirm. Your booking number is ${b.id}.`;
         card.append(head, list, note);
         return card;
     }

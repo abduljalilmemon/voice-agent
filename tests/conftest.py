@@ -32,11 +32,13 @@ NOW = datetime(2026, 11, 26, 14, 0)
 @pytest.fixture(autouse=True)
 def frozen_clock_and_fresh_bookings(monkeypatch, tmp_path):
     """Date rules depend on "now", and slot checks on existing bookings: pin both per test."""
+    import app.agent.nodes.booking_manager as manager_node
     import app.agent.nodes.responder as responder_node
     import app.agent.nodes.understand as understand_node
     import app.integrations.booking_store as booking_store
 
     monkeypatch.setattr(understand_node, "now_local", lambda: NOW)
+    monkeypatch.setattr(manager_node, "now_local", lambda: NOW)
     monkeypatch.setattr(responder_node, "now_local", lambda: NOW)
     monkeypatch.setattr(booking_store, "DB_PATH", str(tmp_path / "bookings.db"))
 

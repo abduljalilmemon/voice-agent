@@ -1,5 +1,6 @@
 """One LLM call per turn: classify the latest message AND extract any booking details from it."""
 import logging
+import re
 from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -22,7 +23,8 @@ from app.llm import get_llm
 
 logger = logging.getLogger(__name__)
 
-Intent = Literal["GREETING", "FAQ", "BOOK", "COLLECT", "COMPLAINT", "ESCALATE", "CONVERSATION", "OUT_OF_SCOPE"]
+Intent = Literal["GREETING", "FAQ", "BOOK", "COLLECT", "RESCHEDULE", "CANCEL", "COMPLAINT", "ESCALATE",
+                 "CONVERSATION", "OUT_OF_SCOPE"]
 
 # The schema is sent with every request, so it stays lean: field meanings are in the prompt, and
 # there are no docstrings (they'd be sent too). Every field is required but nullable, which suits
@@ -34,6 +36,7 @@ class BookingDetails(BaseModel):
     date: str | None
     time: str | None
     service: str | None
+    booking_number: str | None
 
 class TurnUnderstanding(BaseModel):
     intent: Intent
@@ -55,7 +58,9 @@ a {BIZ_CONFIG["business_type"]} (appointments, services, prices, hours, location
 GREETING     = hello, introductions, thanks, small talk, closing the chat ("no, that's all")
 FAQ          = a question about the business: services, prices, hours, location, insurance, staff
 BOOK         = starts a new booking request
-COLLECT      = answers the agent's booking question: name, phone, email, date, time, service, yes/no confirmation
+COLLECT      = answers the agent's booking question: name, phone, email, date, time, service, booking number, yes/no confirmation
+RESCHEDULE   = wants to move an existing booking to another date or time
+CANCEL       = wants to cancel an existing booking
 COMPLAINT    = frustration or a problem with the business
 ESCALATE     = asks for a human
 CONVERSATION = asks about something said earlier in this chat
@@ -68,6 +73,8 @@ booking is still FAQ.
 2. booking -- booking details given in the LATEST message only; null for anything not in it.
 date: the day exactly as the customer said it ("this Friday", "tomorrow", "the 2nd of December"); do not convert it.
 time: 24-hour HH:MM ("10am" = 10:00, "3:30pm" = 15:30). If they correct an earlier detail, give the new value.
+booking_number: the number of an existing booking, digits only ("booking twelve" = 12).
+For RESCHEDULE, date and time are the NEW date and time they want.
 
 Examples (agent's last message | latest user message => result):
 (start) | "hi there" => GREETING
@@ -83,6 +90,9 @@ Examples (agent's last message | latest user message => result):
 "Could I get your full name?" | "what's the capital of france?" => OUT_OF_SCOPE
 (start) | "this is frustrating, nobody called me back" => COMPLAINT
 (start) | "let me talk to a human" => ESCALATE
+(start) | "I need to cancel booking 12" => CANCEL, booking_number=12
+(start) | "can I move my appointment to Monday at 3pm?" => RESCHEDULE, date=Monday, time=15:00
+"What's your booking number and phone number?" | "it's 7, 03001234567" => COLLECT, booking_number=7, phone=03001234567
 "Nice to meet you, Ali! How can I help?" | "what is my name?" => CONVERSATION"""
 
 def _speaker(message) -> str:
@@ -102,6 +112,9 @@ def _format_input(state: AgentState, now) -> str:
              "Recent conversation:\n" + ("\n".join(history) if history else "(start of conversation)")]
     if status := _booking_status(state):
         parts.append(status)
+    if (manage := state.get("manage")) and not manage.get("gave_up"):
+        verb = "cancelling" if manage["action"] == "cancel" else "changing the date or time of"
+        parts.append(f"The customer is {verb} an existing booking.")
     parts.append(f"Latest user message: {latest.content}")
     return "\n\n".join(parts)
 
@@ -149,6 +162,37 @@ def _apply_details(previous: dict, given: dict, now) -> tuple[dict, str | None]:
     data["complete"] = all(data.get(field) for field in REQUIRED_FIELDS)
     return data, issue
 
+MANAGE_ACTIONS = {"RESCHEDULE": "reschedule", "CANCEL": "cancel"}
+
+def _apply_manage(previous: dict | None, intent: str, given: dict, now) -> tuple[dict, str | None]:
+    """Merge what was said into a change / cancellation request; the new slot's rules are checked
+    here, whether it's free is checked when the booking is moved (it may be the booking's own)."""
+    manage, issue = dict(previous or {}), None
+    if intent in MANAGE_ACTIONS:
+        manage["action"] = MANAGE_ACTIONS[intent]
+    if number := re.sub(r"\D", "", given.get("booking_number", "")):
+        manage["booking_number"] = int(number)
+    if "phone" in given:
+        if phone := normalize_phone(given["phone"]):
+            manage["phone"] = phone
+        else:
+            issue = "That doesn't sound like a complete phone number."
+    if manage["action"] == "reschedule":
+        if "date" in given:
+            if day := resolve_date(given["date"], now):
+                if problem := day_problem(day, now):
+                    issue = problem
+                else:
+                    manage["date"] = day.isoformat()
+            else:
+                issue = "I didn't catch the date."
+        if "time" in given:
+            if at := parse_time(given["time"]):
+                manage["time"] = at.strftime("%H:%M")
+            else:
+                issue = "I didn't catch the time."
+    return manage, issue
+
 def understand(state: AgentState) -> AgentState:
     now = now_local()
     result: TurnUnderstanding = llm.invoke([
@@ -158,10 +202,20 @@ def understand(state: AgentState) -> AgentState:
     update: AgentState = {"intent": result.intent}
     logger.info("Intent: %s", result.intent)
 
+    given = {k: v.strip() for k, v in result.booking.model_dump().items()
+             if isinstance(v, str) and v.strip() and v.strip().lower() != "null"}
+    manage = state.get("manage")
+    if result.intent in MANAGE_ACTIONS or (result.intent == "COLLECT" and manage):
+        # changing or cancelling a booking: the booking_manager node does the work
+        update["manage"], update["booking_issue"] = _apply_manage(manage, result.intent, given, now)
+        logger.info("Manage booking: %s", update["manage"]["action"])
+        return update
+    if result.intent == "BOOK" and manage:
+        update["manage"] = None   # started a new booking instead
+    given.pop("booking_number", None)
+
     # booking details only count on booking turns, and never change a booking that's already saved
     if result.intent in {"BOOK", "COLLECT"} and not state.get("booking_id"):
-        given = {k: v.strip() for k, v in result.booking.model_dump().items()
-                 if isinstance(v, str) and v.strip() and v.strip().lower() != "null"}
         data, issue = _apply_details(state.get("booking_data") or {}, given, now)
         update["booking_data"] = data
         update["booking_issue"] = issue

@@ -55,9 +55,48 @@ def test_just_saved_booking_is_confirmed(monkeypatch):
     assert "has just been saved" in prompt and "NOT booked" not in prompt
 
 
-def test_existing_booking_points_changes_to_the_phone(monkeypatch):
+def test_existing_booking_can_be_changed_here(monkeypatch):
     _, prompt = _reply(monkeypatch, {"intent": "COLLECT", "booking_data": {"name": "Sara"}, "booking_id": 7})
-    assert "already booked" in prompt and PHONE in prompt
+    assert "already booked" in prompt and "cancel it, that can be done here" in prompt
+
+
+# ── Changing or cancelling a booking ───────────────────────────
+
+CARD = {"id": 7, "name": "Sara", "service": "cleaning", "date": "Friday 27 November", "time": "3 PM", "phone": "0300"}
+
+
+def test_a_change_without_the_booking_found_asks_for_number_and_phone(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "RESCHEDULE", "manage": {"action": "reschedule"}})
+    assert "booking number and the phone number" in prompt and "never say it has" in prompt
+
+
+def test_a_found_booking_asks_only_for_the_new_time(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "RESCHEDULE",
+                                     "manage": {"action": "reschedule", "found": {**CARD, "status": "requested"}}})
+    assert "Booking number 7 (name: Sara" in prompt and "new date and time" in prompt and "NOT changed yet" in prompt
+
+
+def test_a_rejected_new_time_is_passed_on(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "COLLECT", "booking_issue": "That time is already booked.",
+                                     "manage": {"action": "reschedule", "found": {**CARD, "status": "requested"}}})
+    assert "That time is already booked." in prompt
+
+
+def test_a_cancellation_is_confirmed(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "CANCEL", "booking_card": {**CARD, "status": "cancelled"}})
+    assert "Booking number 7" in prompt and "just been cancelled" in prompt
+
+
+def test_a_move_is_confirmed_with_the_new_time(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "RESCHEDULE", "booking_card": {**CARD, "status": "changed"}})
+    assert "moved to Friday 27 November at 3 PM" in prompt
+
+
+def test_after_too_many_failed_lookups_only_the_phone_line_is_offered(monkeypatch):
+    from app.agent.nodes.booking_manager import TOO_MANY
+    _, prompt = _reply(monkeypatch, {"intent": "COLLECT", "booking_issue": TOO_MANY,
+                                     "manage": {"action": "cancel", "failures": 3, "gave_up": True}})
+    assert PHONE in prompt and "Ask for their booking number" not in prompt
 
 
 def test_no_booking_guidance_outside_a_booking(monkeypatch):
