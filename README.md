@@ -61,7 +61,7 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested and deployable**: 240 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
+- **Tested and deployable**: 244 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
   Docker build in GitHub Actions CI, which then deploys to Hugging Face Spaces
   ([setup](#live-demo-on-hugging-face-spaces)).
 
@@ -326,7 +326,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 240 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 244 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
