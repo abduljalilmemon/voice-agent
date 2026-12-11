@@ -111,3 +111,19 @@ def test_echo_has_no_callers_part(heard):
 
 def test_without_echo_the_whole_interruption_is_the_callers():
     assert echo.callers_part("Sorry, can we make it Saturday instead?") == "Sorry, can we make it Saturday instead?"
+
+
+# Seen in real checks: the agent's voice went on for a moment after the caller had spoken.
+@pytest.mark.parametrize("agent, heard, caller", [
+    ("Sure, Ali Khan. Could you please provide your phone number so we can finalize the booking?",
+     "I'll Can we make it Saturday instead?... Provide your phone number", "I'll Can we make it Saturday instead?..."),
+    ("Could you please provide your phone number so we can finalize the booking?",
+     "Sorry. Can we make it Saturday... Please provide your", "Sorry. Can we make it Saturday..."),
+])
+def test_the_agents_voice_after_the_caller_is_cut_off(agent, heard, caller):
+    assert EchoFilter(agent).callers_part(heard) == caller
+
+
+def test_a_caller_ending_on_one_or_two_of_the_agents_words_keeps_them():
+    agent = "Your cleaning is at 10 AM on Friday."
+    assert EchoFilter(agent).callers_part("sorry, make it Saturday at 10") == "sorry, make it Saturday at 10"

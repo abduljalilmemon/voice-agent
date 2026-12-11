@@ -11,6 +11,7 @@ import re
 INTERJECTIONS = {"stop", "wait", "hold", "sorry", "excuse", "hey", "no", "hang", "actually"}
 MIN_NEW_WORDS = 2          # otherwise: this many words the agent didn't say
 ECHO_SHARE = 0.7           # a transcript this much made of the agent's words is echo
+TRAILING_ECHO_WORDS = 3    # the agent's words ending what the caller said: this many are echo
 
 
 # The reply is written ("I\u2019m", "10\u202fAM", "30-45") but the echo is transcribed ("I'm", "10AM",
@@ -75,8 +76,18 @@ class EchoFilter:
             rest = " ".join(tokens[i:])
             new = self.new_words(rest)
             if any(w in INTERJECTIONS for w in new) or (len(new) >= MIN_NEW_WORDS and not self.is_echo(rest)):
-                return rest
+                return " ".join(self._without_trailing_echo(tokens[i:]))
         return ""
+
+    def _without_trailing_echo(self, tokens: list[str]) -> list[str]:
+        """The agent's voice heard after the caller ("Saturday instead? Please provide your")
+        is cut off too, when it's a run of TRAILING_ECHO_WORDS or more of the agent's words: a
+        caller's own sentence rarely ends that way, but often ends on one or two ("can we")."""
+        end, run = len(tokens), 0
+        while end > 0 and not self.new_words(tokens[end - 1]):
+            run += len(words(tokens[end - 1]))
+            end -= 1
+        return tokens[:end] if run >= TRAILING_ECHO_WORDS else tokens
 
 
 NO_ECHO = EchoFilter("")   # when the agent isn't speaking, everything heard is the caller
