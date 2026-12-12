@@ -60,13 +60,14 @@ Agent:   You're booked for a cleaning this Friday at 10 AM, Sara. The clinic wil
   opening hours and existing bookings (no double-booking, even for simultaneous callers).
 - **Change or cancel a booking**: "move it to 3pm" or "cancel booking 12". A booking from another
   conversation needs its number *and* the phone number it was made with, so a guessed number isn't
-  enough; after three failed lookups the caller is sent to the clinic's phone line. Saved, moved
-  and cancelled bookings appear as a confirmation card in the chat.
+  enough; after three failed lookups the caller is sent to the clinic's phone line. Before
+  cancelling, the agent reads the booking back and waits for a yes, so a misheard "cancel" can't
+  cancel anything. Saved, moved and cancelled bookings appear as a confirmation card in the chat.
 - **Swappable providers** via `.env`: Groq / Anthropic Claude / OpenAI / Gemini for the LLM;
   Edge TTS (free) / ElevenLabs / OpenAI for speech.
 - **Reproducible demo**: the GIF above is recorded from the real app and rendered by a script
   (Puppeteer, Whisper, HyperFrames, Remotion).
-- **Tested and deployable**: 275 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
+- **Tested and deployable**: 286 offline unit tests (fake LLMs, a frozen clock, no API keys) and a
   Docker build in GitHub Actions CI, which then deploys to Hugging Face Spaces
   ([setup](#live-demo-on-hugging-face-spaces)).
 
@@ -101,7 +102,7 @@ flowchart LR
 | Knowledge retriever | Runs at the same time as Understand, so its time is hidden behind the LLM call; the reply only uses the result for questions, bookings and complaints. Embeds the question (all-MiniLM-L6-v2 via ONNX Runtime) and keeps only chunks within a calibrated distance cut-off, so off-topic questions get no misleading context. |
 | Booking rules | Plain code, not the LLM: spoken dates ("this Friday", "the 14th") are resolved with `dateparser`, then checked against opening hours, appointment length and existing bookings; phone and email are validated. A rejected detail is dropped and the reply is told why ("we're closed on Sundays"). |
 | Booking saver | Saves the booking once per conversation, re-checking the slot in the same database transaction so two callers can't take it at once, and emails the owner. |
-| Booking manager | Moves or cancels an existing booking. The booking made in this conversation is the caller's own; any other needs its number and matching phone number (a failed lookup doesn't say which was wrong; three failures end the attempt). A move keeps the day or time that wasn't changed, is checked against the same rules, and can't land on another booking. The owner is emailed either way. |
+| Booking manager | Moves or cancels an existing booking. The booking made in this conversation is the caller's own; any other needs its number and matching phone number (a failed lookup doesn't say which was wrong; three failures end the attempt). A cancellation waits for a yes to "Shall I cancel it?". A move keeps the day or time that wasn't changed, is checked against the same rules, and can't land on another booking. The owner is emailed either way. |
 | Reply generator | One prompt with the business profile, today's date, voice rules and the real booking state. Markdown is stripped before speech. Off-topic and escalation replies are fixed text, with no LLM call. |
 
 ## Results
@@ -172,6 +173,9 @@ Details that mattered, each found by testing against the real services:
 - Deepgram transcribes live audio at real-time pace, so audio that reaches it in a burst (queued
   while the previous reply was still being spoken) came back empty. The server keeps a copy of the
   audio and, for bursts, failed connections or empty results, transcribes the recording instead.
+- Deepgram closes a live stream (error 1011) after ~10 s without audio, e.g. when the browser's
+  chunks stall in a background tab. The server sends a `KeepAlive` whenever no audio has gone out
+  for 3 s.
 - Edge TTS costs ~0.9 s per request regardless of length, so sentence streaming mainly helps longer
   replies; the first request after a start took ~2.3 s, so TTS is warmed up at startup too.
 - Within a sentence, Edge sends the audio in small frames, the first ~0.3 s before the request
@@ -335,7 +339,7 @@ curl localhost:8000/bookings -H "X-API-Key: $ADMIN_API_KEY"
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                 # 275 tests, offline: fake LLMs, temp storage, no API keys or email
+pytest                 # 286 tests, offline: fake LLMs, temp storage, no API keys or email
 ruff check .
 
 # evals call the real LLM configured in .env and use API credits
