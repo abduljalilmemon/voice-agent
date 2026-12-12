@@ -65,9 +65,13 @@ def test_phone_numbers_match_however_they_are_written(a, b, same):
 
 # ── a booking made in this conversation ────────────────────────
 
+YES, NO = understood("COLLECT", confirm="yes"), understood("COLLECT", confirm="no")
+
+
 def test_cancelling_the_booking_made_in_this_chat(fake_llms, agent, emails):
-    _book_here(fake_llms, agent, [understood("CANCEL")], ["cancelled"])
-    result = agent("actually please cancel it")
+    _book_here(fake_llms, agent, [understood("CANCEL"), YES], ["sure?", "cancelled"])
+    agent("actually please cancel it")
+    result = agent("yes")
     assert result["booking_card"]["status"] == "cancelled" and result["booking_card"]["id"] == 1
     assert store.get_booking(1) is None and not store.is_slot_taken(FRIDAY, "10:00")
     assert result["booking_id"] is None and result["booking_data"] == {} and result["manage"] is None
@@ -76,11 +80,35 @@ def test_cancelling_the_booking_made_in_this_chat(fake_llms, agent, emails):
 
 def test_after_cancelling_a_new_booking_can_be_made(fake_llms, agent, emails):
     _book_here(fake_llms, agent,
-               [understood("CANCEL"), understood("BOOK", name="Sara Khan", date=MONDAY, time="09:00", phone=PHONE)],
-               ["cancelled", "booked again"])
+               [understood("CANCEL"), YES, understood("BOOK", name="Sara Khan", date=MONDAY, time="09:00", phone=PHONE)],
+               ["sure?", "cancelled", "booked again"])
     agent("cancel it")
+    agent("yes")
     result = agent("book me Monday 9am instead")
     assert result["new_booking_id"] == 2 and result["booking_card"]["status"] == "requested"
+
+
+def test_nothing_is_cancelled_until_the_caller_says_yes(fake_llms, agent, emails):
+    _book_here(fake_llms, agent, [understood("CANCEL", confirm="yes")], ["sure?"])
+    asking = agent("cancel it, yes")            # a yes before the question isn't an answer to it
+    assert asking["manage"]["asked"] and asking["manage"]["found"]["id"] == 1
+    assert asking.get("booking_card") is None and store.get_booking(1) is not None
+    assert [event for event, _ in emails] == ["New Booking"]
+
+
+def test_saying_no_keeps_the_booking(fake_llms, agent, emails):
+    _book_here(fake_llms, agent, [understood("CANCEL"), NO, understood("FAQ")], ["sure?", "kept", "hours"])
+    agent("cancel my booking")
+    kept = agent("no, keep it")
+    assert kept["manage"]["kept"] and kept.get("booking_card") is None
+    assert store.get_booking(1) is not None and kept["booking_id"] == 1
+    assert agent("what are your hours?")["manage"] is None    # over: the next turn is a normal one
+
+
+def test_a_no_read_as_small_talk_still_answers_the_question(fake_llms, agent, emails):
+    _book_here(fake_llms, agent, [understood("CANCEL"), understood("GREETING", confirm="no")], ["sure?", "kept"])
+    agent("cancel my booking")
+    assert agent("no thanks")["manage"]["kept"] and store.get_booking(1) is not None
 
 
 def test_moving_the_booking_made_in_this_chat_keeps_the_day_when_only_the_time_changes(fake_llms, agent, emails):
@@ -122,11 +150,13 @@ def test_asking_to_change_without_a_time_asks_for_one(fake_llms, agent, emails):
 
 def test_a_booking_from_another_chat_needs_its_number_and_phone(fake_llms, agent, emails):
     booking_id = _booked_elsewhere()
-    fake_llms(turns=[understood("CANCEL"), understood("COLLECT", booking_number=str(booking_id), phone="+92 300 1234567")],
-              replies=["which booking?", "cancelled"])
+    fake_llms(turns=[understood("CANCEL"), understood("COLLECT", booking_number=str(booking_id), phone="+92 300 1234567"),
+                     YES],
+              replies=["which booking?", "sure?", "cancelled"])
     asking = agent("I want to cancel my appointment")
     assert asking.get("booking_card") is None and asking["manage"] == {"action": "cancel"}
-    done = agent(f"it's booking {booking_id}, my number is +92 300 1234567")
+    agent(f"it's booking {booking_id}, my number is +92 300 1234567")
+    done = agent("yes")
     assert done["booking_card"]["status"] == "cancelled" and store.get_booking(booking_id) is None
 
 

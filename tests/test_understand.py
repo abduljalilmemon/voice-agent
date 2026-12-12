@@ -81,3 +81,24 @@ def test_a_bad_phone_number_for_a_change_is_rejected(monkeypatch):
                                understood("COLLECT", phone="123"), manage={"action": "cancel"})
     assert update["booking_issue"] == "That doesn't sound like a complete phone number."
     assert "phone" not in update["manage"]
+
+
+def test_a_yes_only_confirms_a_cancellation_that_was_asked_about(monkeypatch):
+    update, _, _ = _understand(monkeypatch, [HumanMessage(content="yes")], understood("COLLECT", confirm="yes"),
+                               manage={"action": "cancel"})
+    assert "confirmed" not in update["manage"]
+    update, _, _ = _understand(monkeypatch, [HumanMessage(content="yes")], understood("COLLECT", confirm="yes"),
+                               manage={"action": "cancel", "booking_number": 7, "asked": True})
+    assert update["manage"]["confirmed"] is True
+
+
+def test_a_different_booking_number_must_be_confirmed_again(monkeypatch):
+    update, _, _ = _understand(monkeypatch, [HumanMessage(content="no wait, booking 8, yes")],
+                               understood("COLLECT", booking_number="8", confirm="yes"),
+                               manage={"action": "cancel", "booking_number": 7, "asked": True, "found": {"id": 7}})
+    assert update["manage"] == {"action": "cancel", "booking_number": 8}
+
+
+def test_a_confirmation_is_not_a_booking_detail(monkeypatch):
+    update, _, _ = _understand(monkeypatch, [HumanMessage(content="yes")], understood("COLLECT", confirm="yes"))
+    assert "confirm" not in update["booking_data"]

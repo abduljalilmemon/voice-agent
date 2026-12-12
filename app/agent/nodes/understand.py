@@ -37,6 +37,7 @@ class BookingDetails(BaseModel):
     time: str | None
     service: str | None
     booking_number: str | None
+    confirm: str | None
 
 class TurnUnderstanding(BaseModel):
     intent: Intent
@@ -75,6 +76,7 @@ date: the day exactly as the customer said it ("this Friday", "tomorrow", "the 2
 time: 24-hour HH:MM ("10am" = 10:00, "3:30pm" = 15:30). If they correct an earlier detail, give the new value.
 booking_number: the number of an existing booking, digits only ("booking twelve" = 12).
 For RESCHEDULE, date and time are the NEW date and time they want.
+confirm: "yes" or "no" when the latest message answers the agent's yes/no question.
 
 Examples (agent's last message | latest user message => result):
 (start) | "hi there" => GREETING
@@ -84,7 +86,7 @@ Examples (agent's last message | latest user message => result):
 "Could I get your full name?" | "Abdul Jalil" => COLLECT, name=Abdul Jalil
 "What date and time works for you?" | "tomorrow at 3pm" => COLLECT, date=tomorrow, time=15:00
 "Could I get your phone number?" | "03477733113" => COLLECT, phone=03477733113
-"Shall I go ahead and book that?" | "yes" => COLLECT
+"Shall I go ahead and book that?" | "yes" => COLLECT, confirm=yes
 "Is there anything else I can help you with?" | "no that's it, thanks" => GREETING
 "Could I get your phone number?" | "how much is a cleaning?" => FAQ
 "Could I get your full name?" | "what's the capital of france?" => OUT_OF_SCOPE
@@ -93,6 +95,8 @@ Examples (agent's last message | latest user message => result):
 (start) | "I need to cancel booking 12" => CANCEL, booking_number=12
 (start) | "can I move my appointment to Monday at 3pm?" => RESCHEDULE, date=Monday, time=15:00
 "What's your booking number and phone number?" | "it's 7, 03001234567" => COLLECT, booking_number=7, phone=03001234567
+"Shall I cancel booking 7, Friday at 10 AM?" | "yes please" => COLLECT, confirm=yes
+"Shall I cancel booking 7, Friday at 10 AM?" | "no, keep it" => COLLECT, confirm=no
 "Nice to meet you, Ali! How can I help?" | "what is my name?" => CONVERSATION"""
 
 def _speaker(message) -> str:
@@ -112,7 +116,7 @@ def _format_input(state: AgentState, now) -> str:
              "Recent conversation:\n" + ("\n".join(history) if history else "(start of conversation)")]
     if status := _booking_status(state):
         parts.append(status)
-    if (manage := state.get("manage")) and not manage.get("gave_up"):
+    if (manage := state.get("manage")) and not (manage.get("gave_up") or manage.get("kept")):
         verb = "cancelling" if manage["action"] == "cancel" else "changing the date or time of"
         parts.append(f"The customer is {verb} an existing booking.")
     parts.append(f"Latest user message: {latest.content}")
@@ -171,6 +175,9 @@ def _apply_manage(previous: dict | None, intent: str, given: dict, now) -> tuple
     if intent in MANAGE_ACTIONS:
         manage["action"] = MANAGE_ACTIONS[intent]
     if number := re.sub(r"\D", "", given.get("booking_number", "")):
+        if int(number) != manage.get("booking_number"):   # a different booking: look it up again
+            manage.pop("found", None)
+            manage.pop("asked", None)
         manage["booking_number"] = int(number)
     if "phone" in given:
         if phone := normalize_phone(given["phone"]):
@@ -191,6 +198,10 @@ def _apply_manage(previous: dict | None, intent: str, given: dict, now) -> tuple
                 manage["time"] = at.strftime("%H:%M")
             else:
                 issue = "I didn't catch the time."
+    # a cancellation waits for a yes to "Shall I cancel ...?" (a misheard "cancel" mustn't cancel)
+    answer = given.get("confirm", "").lower()
+    if manage["action"] == "cancel" and manage.get("asked") and answer[:1] in ("y", "n"):
+        manage["confirmed" if answer.startswith("y") else "kept"] = True
     return manage, issue
 
 def understand(state: AgentState) -> AgentState:
@@ -205,7 +216,9 @@ def understand(state: AgentState) -> AgentState:
     given = {k: v.strip() for k, v in result.booking.model_dump().items()
              if isinstance(v, str) and v.strip() and v.strip().lower() != "null"}
     manage = state.get("manage")
-    if result.intent in MANAGE_ACTIONS or (result.intent == "COLLECT" and manage):
+    if manage and manage.get("kept"):
+        manage = update["manage"] = None   # they kept it last turn: that's over
+    if result.intent in MANAGE_ACTIONS or (manage and (result.intent == "COLLECT" or "confirm" in given)):
         # changing or cancelling a booking: the booking_manager node does the work
         update["manage"], update["booking_issue"] = _apply_manage(manage, result.intent, given, now)
         logger.info("Manage booking: %s", update["manage"]["action"])
@@ -213,6 +226,7 @@ def understand(state: AgentState) -> AgentState:
     if result.intent == "BOOK" and manage:
         update["manage"] = None   # started a new booking instead
     given.pop("booking_number", None)
+    given.pop("confirm", None)
 
     # booking details only count on booking turns, and never change a booking that's already saved
     if result.intent in {"BOOK", "COLLECT"} and not state.get("booking_id"):

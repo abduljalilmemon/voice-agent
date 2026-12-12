@@ -82,7 +82,14 @@ def _manage_guidance(state: AgentState, problem: str) -> str:
     verb = "cancel" if manage["action"] == "cancel" else "change"
     if manage.get("gave_up"):
         return problem.strip()
-    if found := manage.get("found"):
+    if (found := manage.get("found")) and manage.get("kept"):
+        return (f"The customer decided to keep booking number {found['id']} ({_card_summary(found)}); nothing was "
+                f"cancelled. Tell them it stays as it is and ask if there's anything else.")
+    if found and manage["action"] == "cancel":
+        return (f"Booking number {found['id']} ({_card_summary(found)}) is the one to cancel. {problem}Read it back "
+                f"and ask them to say yes if they want it cancelled. It is NOT cancelled yet: nothing is cancelled until "
+                f"they say yes to that question, so never say it is or has been cancelled.")
+    if found:
         return (f"Booking number {found['id']} ({_card_summary(found)}) is the one to change. {problem}Ask only "
                 f"for the new date and time they'd like. It is NOT changed yet, so never say it is.")
     return (f"The customer wants to {verb} a booking. {problem}Ask for their booking number and the phone "

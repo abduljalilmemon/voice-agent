@@ -82,6 +82,19 @@ def test_a_rejected_new_time_is_passed_on(monkeypatch):
     assert "That time is already booked." in prompt
 
 
+def test_a_found_booking_is_read_back_before_cancelling(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "CANCEL",
+                                     "manage": {"action": "cancel", "found": {**CARD, "status": "requested"}}})
+    assert "Booking number 7 (name: Sara" in prompt and "say yes if they want it cancelled" in prompt
+    assert "NOT cancelled yet" in prompt
+
+
+def test_a_kept_booking_is_left_as_it_is(monkeypatch):
+    _, prompt = _reply(monkeypatch, {"intent": "COLLECT", "manage": {"action": "cancel", "kept": True,
+                                                                     "found": {**CARD, "status": "requested"}}})
+    assert "decided to keep booking number 7" in prompt and "nothing was cancelled" in prompt
+
+
 def test_a_cancellation_is_confirmed(monkeypatch):
     _, prompt = _reply(monkeypatch, {"intent": "CANCEL", "booking_card": {**CARD, "status": "cancelled"}})
     assert "Booking number 7" in prompt and "just been cancelled" in prompt

@@ -3,7 +3,7 @@
 A booking made in this conversation is the caller's own. Any other booking needs its number AND
 the phone number it was made with, so a guessed number isn't enough to cancel someone else's
 appointment; a failed lookup never says which of the two was wrong, and after a few the caller is
-sent to the clinic's phone line.
+sent to the clinic's phone line. A cancellation is only done after the caller says yes to it.
 """
 from app.agent.state import AgentState
 from app.booking_rules import booking_card, normalize_phone, now_local, parse_date, parse_time, slot_problem
@@ -42,7 +42,7 @@ def _find(state: AgentState, manage: dict) -> tuple[dict | None, dict, str | Non
 
 def manage_booking(state: AgentState) -> AgentState:
     manage = state.get("manage")
-    if not manage or manage.get("gave_up"):
+    if not manage or manage.get("gave_up") or manage.get("kept"):
         return {}
     booking, manage, issue = _find(state, manage)
     if booking is None:
@@ -52,6 +52,8 @@ def manage_booking(state: AgentState) -> AgentState:
     manage = {**manage, "booking_number": booking["id"], "found": booking_card(booking["id"], booking)}
     own = booking["id"] == state.get("booking_id")
     if manage["action"] == "cancel":
+        if not manage.get("confirmed"):   # read it back and ask first
+            return {"manage": {**manage, "asked": True}}
         with metrics.timer("agent.manage_booking"):
             cancel_booking(booking["id"])
             send_booking_email({**booking, "booking_number": booking["id"]}, BIZ_CONFIG["business_name"],
