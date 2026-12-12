@@ -33,6 +33,7 @@ class FakeLiveSocket:
         self.final_sent = False
         self.received = []
         self.closed = False
+        self.keep_alives = 0
         self.queue = None
 
     async def __aenter__(self):
@@ -63,6 +64,9 @@ class FakeLiveSocket:
                 await self.queue.put(_results(self.final_text, is_final=True, speech_final=True, heard_seconds=heard))
             else:
                 await self.queue.put(SimpleNamespace(type="UtteranceEnd"))
+
+    async def send_keep_alive(self):
+        self.keep_alives += 1
 
     async def send_close_stream(self):
         # like Deepgram: process all audio sent, send the final transcript, then close
@@ -326,3 +330,43 @@ def test_a_live_stream_that_dies_mid_turn_ends_the_turn_at_once(client, live, mo
     assert "end_of_speech" in [e["type"] for e in events]
     assert _transcript(events) == "transcribed after recording"   # the recording, transcribed after
     assert live["batch_calls"] == [b"ab"]
+
+
+# ── KeepAlive: Deepgram closes a stream that gets no audio for ~10 s ──
+
+def _record(socket, gaps):
+    """Stream chunks with the given pauses between them; returns the transcript."""
+    async def run():
+        live = stt.LiveTranscriber()
+        await live.start()
+        for gap in gaps:
+            await live.send(b"a")
+            await asyncio.sleep(gap)
+        return await live.finish(0)
+    return asyncio.run(run())
+
+
+def test_a_pause_in_the_audio_keeps_the_stream_open(live, monkeypatch):
+    monkeypatch.setattr(stt, "KEEPALIVE_SECONDS", 0.1)
+    assert _record(live["socket"], [0.45]) == "I'd like to book a cleaning"   # the browser's chunks stalled
+    assert live["socket"].keep_alives >= 3 and live["batch_calls"] == []
+
+
+def test_no_keep_alives_while_audio_flows(live, monkeypatch):
+    monkeypatch.setattr(stt, "KEEPALIVE_SECONDS", 0.1)
+    _record(live["socket"], [0.03] * 15)
+    assert live["socket"].keep_alives == 0
+
+
+def test_keep_alives_stop_when_the_turn_ends(live, monkeypatch):
+    monkeypatch.setattr(stt, "KEEPALIVE_SECONDS", 0.05)
+
+    async def run():
+        live_stt = stt.LiveTranscriber()
+        await live_stt.start()
+        await live_stt.send(b"a")
+        await live_stt.finish(0)
+        sent = live["socket"].keep_alives
+        await asyncio.sleep(0.2)
+        return sent
+    assert live["socket"].keep_alives == asyncio.run(run())

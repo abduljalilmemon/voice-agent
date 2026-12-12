@@ -69,6 +69,10 @@ MAX_PLAYBACK_SECONDS = 120      # listening during the agent's reply: start the 
 # after it stopped. Results are filtered by WHERE they are in the audio: anything starting before
 # the agent stopped (plus this margin for timing between browser and server) can be echo.
 ECHO_TAIL_SECONDS = 0.6
+# Deepgram closes a live stream (error 1011) after ~10 s without audio. The browser sends a chunk
+# every 250 ms, but chunks can stall (a background tab, a slow network): a KeepAlive message keeps
+# the stream open when no audio has been sent for this long.
+KEEPALIVE_SECONDS = 3
 
 def connect_live():
     """A Deepgram live connection (an async context manager yielding the socket)."""
@@ -103,7 +107,8 @@ class LiveTranscriber:
         self._finals: list[str] = []
         self._finished = asyncio.Event()        # set when Deepgram has sent everything and closed
         self._closing = False
-        self._connection = self._socket = self._reader = self._connecting = None
+        self._connection = self._socket = self._reader = self._connecting = self._keepalive = None
+        self._last_sent = 0.0                  # when audio (or a KeepAlive) last went to Deepgram
         self._pending: list[bytes] = []        # chunks that arrive while the connection opens
         self._send_lock = asyncio.Lock()       # keeps chunks in order across connect + flush
         self._started_at: float | None = None
@@ -129,10 +134,26 @@ class LiveTranscriber:
                     await socket.send_media(chunk)
                 self._pending.clear()
                 self._socket = socket
+                self._last_sent = time.perf_counter()
             self._reader = asyncio.create_task(self._read())
+            self._keepalive = asyncio.create_task(self._keep_alive())
         except Exception as e:
             logger.warning("Live transcription unavailable, will transcribe after recording: %s", e)
             self._socket = None
+
+    async def _keep_alive(self) -> None:
+        while not self._closing and self._socket is not None:
+            await asyncio.sleep(KEEPALIVE_SECONDS - (time.perf_counter() - self._last_sent))
+            async with self._send_lock:
+                if self._closing or self._socket is None:
+                    return
+                if time.perf_counter() - self._last_sent >= KEEPALIVE_SECONDS:
+                    try:
+                        await self._socket.send_keep_alive()
+                    except Exception as e:
+                        logger.debug("Deepgram KeepAlive failed: %s", e)
+                        return   # the stream is gone; _read notices and the turn falls back
+                    self._last_sent = time.perf_counter()
 
     async def _read(self) -> None:
         try:
@@ -221,6 +242,7 @@ class LiveTranscriber:
                 return
             try:
                 await self._socket.send_media(chunk)
+                self._last_sent = time.perf_counter()
             except Exception as e:
                 logger.warning("Live transcription send failed, will transcribe after recording: %s", e)
                 self._socket = None
@@ -257,6 +279,8 @@ class LiveTranscriber:
             self._connecting.cancel()
         if self._reader is not None:
             self._reader.cancel()
+        if self._keepalive is not None:
+            self._keepalive.cancel()
         if self._socket is not None and not self._closing:
             self._closing = True
             try:
@@ -268,4 +292,4 @@ class LiveTranscriber:
                 await self._connection.__aexit__(None, None, None)
             except Exception:
                 pass
-        self._socket = self._connection = self._reader = None
+        self._socket = self._connection = self._reader = self._keepalive = None
